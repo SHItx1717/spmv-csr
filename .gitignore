@@ -8,12 +8,10 @@ build/
 .venv/
 __pycache__/
 
-# 大型矩阵数据（保留 data/README.md 与下载脚本，不提交原始大文件）
-data/*.mtx
-data/*.mtx.gz
-data/*.tar.gz
-data/*.zip
+# 大型矩阵数据（忽略 data/ 下全部内容，仅白名单保留说明与来源登记；不提交原始大文件）
+data/*
 !data/README.md
+!data/sources.md
 
 # 临时文件
 *.tmp

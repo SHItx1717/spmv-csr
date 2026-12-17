@@ -1,94 +1,151 @@
-# SpMV/CSR 稀疏矩阵向量乘 CPU 优化（课程项目核心仓库）
+# SpMV/CSR 稀疏矩阵向量乘 CPU 优化（课程项目 · 核心仓库）
 
-- 课程：《计算机组成与体系结构》课程项目（题目五 · SpMV/CSR 子题，具体编号以学习通为准）
-- 组长：石婷萱（2024141530095）
-- 仓库性质：**核心仓库**（代码 + commit 历史），最终在 GitHub 上为上游仓库的 public fork。
+- 课程：《计算机组成与体系结构》期末项目（**题目五 · SpMV/CSR 子题**，学习通精确子编号以课程平台为准，暂记 #5）
+- 组长：石婷萱（学号 2024141530095），单人组队
+- 仓库性质：**核心仓库（代码 + commit 历史）**，public，地址 <https://github.com/SHItx1717/spmv-csr>
+
+> 本仓库为**自研独立实现**（CSR 读取器 + 串行 / OpenMP / 优化内核 + 基准脚本），并非 GitHub 上的上游 fork；
+> 上游基准的个人 fork 另存于 <https://github.com/SHItx1717/Benchmark_SpMV_using_CSR5>，
+> 本仓库同时配置了 `upstream` remote 指向原始上游以固化来源关系（见第 2 节）。
 
 ## 1. 项目简介
 
-稀疏矩阵向量乘（Sparse Matrix-Vector Multiplication, SpMV）是科学计算、有限元、
-图计算与稀疏神经网络中的基础算子。本项目以 **CSR（Compressed Sparse Row）** 格式为基线，
-在真实 CPU 上完成串行基线与多版本优化（OpenMP 并行、SIMD/向量化、分块与缓存优化等），
-使用 SuiteSparse Matrix Collection 的真实矩阵统一测量耗时、GFLOPS、有效带宽与加速比，
-并与 Roofline / 缓存与 CPI 等课程模型对照。
+稀疏矩阵向量乘（Sparse Matrix-Vector Multiplication, SpMV）计算 \(y=Ax\)，是科学计算、有限元、
+图计算与稀疏迭代求解器（CG / GMRES 等）中的基础内核。本项目以 **CSR（Compressed Sparse Row）** 格式为基线，
+在真实笔记本 CPU 上完成串行基线、朴素 OpenMP 基线与两版优化（串行 4 路累加器、OpenMP 静态行块调度 + 行内累加），
+使用 SuiteSparse Matrix Collection 的 6 个真实矩阵统一测量耗时、GFLOPS、理论最小流量带宽与加速比，
+并与 Roofline / 缓存 / CPI 等课程模型对照。
 
-## 2. 上游仓库（fork 来源）
+## 2. 仓库与上游关系
 
-- 上游：`weifengliu-ssslab/Benchmark_SpMV_using_CSR5`（MIT License，CSR5 跨平台 SpMV 学术基准，
-  含 CPU AVX2 版本，论文 ICS'15）。
-- 选择理由：主题与 SpMV/CSR 直接相关、license 清晰（MIT）、公开可访问、含 CPU 实现可作参考。
-- 说明：本仓库在 fork 关系下新增独立的 `src/` 优化实现与 `scripts/` 复现脚本；
-  上游原始代码保留在其原有目录中，不做破坏性修改。最终 fork URL 与向上游 PR 链接在提交前补全。
+| 角色 | 地址 | 说明 |
+|---|---|---|
+| 上游原始仓库（fork 来源） | <https://github.com/weifengliu-ssslab/Benchmark_SpMV_using_CSR5> | MIT License，CSR5 跨平台 SpMV 学术基准（ICS'15），含 CPU AVX2 版本 |
+| 上游个人 fork（public） | <https://github.com/SHItx1717/Benchmark_SpMV_using_CSR5> | 由上述上游 Fork 而来，作为 fork 来源留档 |
+| **核心仓库（本仓库）** | <https://github.com/SHItx1717/spmv-csr> | 自研代码与完整 commit 历史；`origin` 指向本人仓库，`upstream` 指向原始上游 |
+| 资料仓库（文档 / 报告 / 日志） | <https://github.com/SHItx1717/spmv-csr-docs> | 报告 PDF/LaTeX/Markdown、环境记录、数据许可、实验日志 |
+| 向上游 PR | 无 | 当前为自研独立实现，尚未向上游提交 PR（可选加分项） |
+
+本地 remote 配置：
+
+```powershell
+git remote add origin https://github.com/SHItx1717/spmv-csr.git
+git remote add upstream https://github.com/weifengliu-ssslab/Benchmark_SpMV_using_CSR5.git
+```
 
 ## 3. 目录结构
 
 ```
 spmv-csr/
-├── README.md                 # 本文件：环境、构建、运行、口径
-├── .gitignore
+├── README.md                 # 本文件：环境、构建、运行、口径、结果
+├── .gitignore                # 忽略 build/、.venv/、data/ 大文件（白名单 README/sources）
 ├── src/
-│   ├── csr.hpp / csr.cpp     # CSR 结构、Matrix Market 读取、随机矩阵、串行/OpenMP SpMV
+│   ├── csr.hpp / csr.cpp     # CSR 结构、Matrix Market 读取、随机矩阵、serial/omp/优化内核、误差校验
 │   └── benchmark.cpp         # 基准主程序：预热、重复计时、统计、CSV 输出、正确性校验
 ├── scripts/
 │   ├── build.ps1             # 用 MSYS2 UCRT64 GCC 编译
-│   └── run_bench.ps1         # 一键运行基准并写入 results/
-├── data/                     # 矩阵数据（大文件不入库，见 data/README.md）
-├── results/                  # 原始计时 CSV（入库，作为报告原始数据）
-└── docs/                     # 核心仓库内的开发记录（资料仓库另放文档/日志/报告）
+│   ├── download_matrices.ps1# 下载并解压 6 个 SuiteSparse 矩阵
+│   ├── run_bench.ps1         # 单矩阵 / 随机矩阵基准（封装 exe）
+│   ├── run_all_bench.ps1     # 正式基线：serial + omp(dynamic,1) × 1/2/4/8/16
+│   ├── run_opt_bench.ps1     # 正式优化：serial_unroll + omp_static × 1/2/4/8/16
+│   └── make_figures.py       # 合并两份 CSV、去重取最快、算加速比并绘制 4 张图
+├── data/                     # 矩阵大文件不入库；仅 README.md 与 sources.md 入库
+│   ├── README.md
+│   └── sources.md            # 6 个矩阵的出处、URL、CC-BY 4.0 许可登记
+└── results/                  # 原始计时 CSV（入库）+ summary.csv + figures/ 四张图
 ```
 
 ## 4. 环境要求
 
-- OS：Windows 11（本机实测 10.0.26100，64 位）；
-- 编译器：MSYS2 UCRT64 GCC 15.2.0（`E:\msys64\ucrt64\bin\g++.exe`），支持 OpenMP；
-- CPU：12th Gen Intel Core i5-1240P（12 核 16 线程，支持 AVX2），16GB 内存；
-- 构建工具：PowerShell 7（`pwsh`）；无需 CMake，直接调用 g++。
+- OS：Windows 11 家庭中文版 10.0.26100（64 位）；
+- 编译器：MSYS2 UCRT64 GCC 15.2.0（`E:\msys64\ucrt64\bin\g++.exe`），支持 OpenMP（`omp_get_max_threads()`=16）；
+- CPU：12th Gen Intel Core i5-1240P（4P + 8E 混合架构，12 核 16 线程，支持 AVX2），16 GB 内存，无独立 GPU；
+- 脚本：PowerShell 7（`pwsh`）；绘图：Python 3.13 + matplotlib 3.11 / pandas 3.1（项目内 `.venv`）；
+- 无需 CMake，直接调用 g++。
 
-> 复现者若使用其他 CPU/OS，需在报告"实验设置"中记录差异；`-march=native` 会按本机指令集编译。
+> 复现者若使用其他 CPU / OS，需在报告“实验设置”中记录差异；`-march=native` 会按本机指令集编译。
 
-## 5. 构建与运行
+## 5. 快速复现
 
 ```powershell
+# 0) 克隆（含资料仓库可另克隆 spmv-csr-docs）
+git clone https://github.com/SHItx1717/spmv-csr.git
+cd spmv-csr
+
 # 1) 编译（生成 build/spmv_bench.exe）
 pwsh -File scripts/build.ps1
 
-# 2) 内置随机矩阵冒烟测试（验证工具链与正确性）
-pwsh -File scripts/run_bench.ps1 -Rows 20000 -NnzPerRow 10 -Repeat 5 -Warmup 2 -Threads 16
+# 2) 下载 6 个真实矩阵到 data/（大文件不入库；直连失败时脚本/代理见 data/sources.md）
+pwsh -File scripts/download_matrices.ps1
 
-# 3) 真实矩阵正式基准（先按 data/README.md 下载 .mtx）
-pwsh -File scripts/run_bench.ps1 -Mtx data/bcsstk01.mtx -Name bcsstk01 -Repeat 30 -Warmup 10 -Threads 16
+# 3) 正式基线：serial + 朴素 omp(dynamic,1)，warmup10 / repeat30
+pwsh -File scripts/run_all_bench.ps1
+
+# 4) 正式优化：serial_unroll + omp_static，warmup10 / repeat30
+pwsh -File scripts/run_opt_bench.ps1
+
+# 5) 汇总 CSV 并绘图（首次需建虚拟环境并装依赖）
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install matplotlib pandas
+.\.venv\Scripts\python.exe scripts/make_figures.py
 ```
 
-也可直接运行可执行文件：
+也可直接运行可执行文件（参数以 `benchmark.cpp` 为准）：
 
 ```powershell
-.\build\spmv_bench.exe --mtx data/bcsstk01.mtx --repeat 30 --warmup 10 --threads 16 --impl both --out results/bench.csv
+# 真实矩阵（注意 .mtx 为嵌套路径，且一律用相对路径，规避中文绝对路径编码问题）
+.\build\spmv_bench.exe --mtx data/bcsstk18/bcsstk18/bcsstk18.mtx `
+  --name bcsstk18 --impl omp_static --threads 16 `
+  --warmup 10 --repeat 30 --out results/manual.csv
+
+# 内置随机矩阵冒烟（不依赖下载）
+.\build\spmv_bench.exe --rows 20000 --cols 20000 --nnz-per-row 10 `
+  --impl both --threads 16 --warmup 2 --repeat 5 --out results/smoke.csv
 ```
+
+常用 CLI 参数：`--mtx`（矩阵路径）、`--name`、`--impl`（serial / omp / omp_static / serial_unroll / both / all）、
+`--threads`、`--warmup`、`--repeat`、`--out`（CSV 追加）。
 
 ## 6. 测量口径（与报告一致）
 
-- 指标：每次 SpMV 的平均耗时（ms）、最小/最大/标准差、GFLOPS（`2*nnz/time_s`）、
-  理论最小流量带宽（`(nnz*(8+4)+(rows+1)*4+rows*8)/time_s`，仅作带宽上界参考）；
-- 次数：正式实验预热 10 次、计时重复 30 次，报告均值与标准差；
-- 正确性：OpenMP 结果与串行结果逐行比较，输出最大相对误差（应接近浮点舍入误差）；
-- 对比：同一矩阵、同一输入、同一编译 flags 下比较串行基线与各优化版本；
-  加速比 = 基线平均耗时 / 优化版本平均耗时；
-- 线程数：记录 `OMP_NUM_THREADS` 与 `--threads`，i5-1240P 为 P/E 混合架构，
-  正式实验固定线程数与调度策略（`schedule(dynamic,1)`），并在报告中说明。
+- **耗时**：每个配置 warmup=10 次、repeat=30 次，计时仅包裹正式 repeat 调用（不含读取与校验），报告取 30 次均值（CSV 另存 min/max/std）；
+- **GFLOPS**：\(2\cdot\mathrm{nnz}/t\)（每个非零元计 1 次乘 + 1 次加）；
+- **带宽（理论最小流量口径，保守估计）**：
+  \[
+  \mathrm{BW}=\frac{\mathrm{nnz}\cdot12+(\mathrm{rows}+1)\cdot4+\mathrm{rows}\cdot8}{t}
+  \]
+  （`values` 8B + `col_idx` 4B 每非零元，`row_ptr` 4B/行，输出 `y` 8B/行）；该值不含随机访存缓存未命中带来的额外 DRAM 流量；
+- **正确性**：每个非串行实现与朴素串行参考逐元素比较最大相对误差，正式结果均 \(\le 7.2\times10^{-7}\)；
+- **调度**：基线 `spmv_omp` 用 `schedule(dynamic,1)`；优化版 `omp_static` 用 `schedule(static)` 行块均分并在每行内复用 4 路累加器；
+- **加速比**：同一矩阵、同一输入、同一编译 flags 下，朴素串行平均耗时 / 该配置平均耗时；
+- **线程扫描**：OpenMP 取 1/2/4/8/16，串行固定单线程。
 
-## 7. 开发与提交规范
+## 7. 正式结果摘要（均值，warmup10/repeat30）
 
-- 分阶段提交：基线可运行 → OpenMP 版本 → 实验数据 → SIMD/分块优化 → 文档与脚本，
-  不一次性提交全部代码；
-- 每个优化版本对应独立 commit，commit message 说明改动与验证方式；
-- `results/` 下 CSV 为原始数据，随仓库提交；`build/` 与大型矩阵不入库；
-- 三仓库均为 public，评分结束后方可转私有。
+| 矩阵 | 朴素串行 (ms) | 最佳配置 | 最佳耗时 (ms) | GFLOPS | 带宽 (GB/s) | 加速比 |
+|---|---:|---|---:|---:|---:|---:|
+| bcsstk18  | 0.2354 | OMP静态 t=2  | 0.1069 | 2.79 | 18.08 | **2.20×** |
+| bcsstk30  | 2.1594 | OMP静态 t=16 | 0.6241 | 6.55 | 39.85 | **3.46×** |
+| bcsstk31  | 1.1337 | OMP静态 t=4  | 0.3288 | 7.19 | 44.42 | **3.45×** |
+| bcsstk32  | 2.0072 | OMP静态 t=16 | 0.6563 | 6.14 | 37.66 | **3.06×** |
+| cfd1      | 2.1573 | OMP静态 t=16 | 0.5421 | 6.75 | 42.04 | **3.98×** |
+| af_shell1 | 18.3404| OMP静态 t=16 | 5.2025 | 6.76 | 41.73 | **3.53×** |
 
-## 8. 待办（按优先级）
+完整数据见 `results/bench_all_20261217_123927.csv`、`results/bench_opt_20261217_125100.csv` 与 `results/summary.csv`，
+图表见 `results/figures/`（加速比、线程扩展、GFLOPS/带宽、Roofline）。
 
-- [ ] 下载并记录 4–6 个 SuiteSparse 矩阵来源与许可（`data/sources.md`）
-- [ ] 串行基线 + OpenMP 版本正式基准，生成数据表与图
-- [ ] SIMD/向量化与分块/缓存优化版本，逐版 commit
-- [ ] 与 Roofline / 缓存 / CPI 模型对照分析
-- [ ] GitHub fork 上游、推送核心仓库、补全答题框 URL
-- [ ] 向上游提交低风险改进 PR（可选，争取 +10%）
+## 8. 提交规范与开发记录
+
+- 分阶段提交：初始化 → 冒烟 → 下载脚本 → 基线正式基准 → 优化代码 → 优化基准 → 图表，commit message 说明改动与验证方式；
+- `results/` 下原始 CSV 与图表随仓库提交；`build/`、`.venv/` 与大型矩阵不入库；
+- 三仓库（核心 / 资料 / 上游 fork）在评分结束前保持 **public**，评分结束后方可转私有；
+- 报告正文与 PDF 在资料仓库 `spmv-csr-docs/report/`，六部分结构与课程模板一致。
+
+## 9. 后续工作（当前未完成，如实列出）
+
+- [ ] 硬件性能计数器（perf / PCM / VTune）测量真实 DRAM 流量、缓存命中率与 CPI；
+- [ ] AVX2 gather 内联向量化与矩阵重排序（Cuthill–McKee / 按列重排）改善 `x` 访问局部性；
+- [ ] 线程亲和绑定（`OMP_PROC_BIND` / `OMP_PLACES`）以稳定混合 P/E 核调度；
+- [ ] 补充非对称、行宽高度不均的图矩阵（如 cage12）检验负载均衡；
+- [ ] float 混合精度压缩以减半带宽；
+- [ ] 向上游提交低风险改进 PR（可选，争取 +10%；当前 PR 为“无”）。
