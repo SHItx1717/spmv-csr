@@ -4,8 +4,8 @@
   results/summary.csv                每矩阵×实现×线程 的汇总（含 speedup_vs_serial）
   results/fig_speedup.png            各矩阵最佳配置相对朴素串行的加速比
   results/fig_thread_scaling.png     omp_static 线程扩展性（mean_ms 随线程数）
-  results/fig_gflops_bw.png          GFLOPS 与实测带宽对比
-  results/fig_roofline.png           Roofline 散点（算术强度 vs 带宽/峰值）
+  results/fig_gflops_bw.png          GFLOPS 与最小流量估算带宽对比
+  results/fig_roofline.png           Roofline 散点（算术强度 vs 带宽/性能）
 用法：.venv\\Scripts\\python.exe scripts\\make_figures.py
 """
 import glob
@@ -26,9 +26,10 @@ os.makedirs(FIG, exist_ok=True)
 plt.rcParams["font.sans-serif"] = ["Microsoft YaHei", "SimHei", "DejaVu Sans"]
 plt.rcParams["axes.unicode_minus"] = False
 
-# 本机实测/标称参数（i5-1240P，DDR4；报告中以实测带宽为准，此处仅画参考屋顶）
-PEAK_BW_GBS = 41.7          # 实测 omp_static16 峰值带宽（GB/s），作为经验屋顶
-PEAK_GFLOPS = 2.0 * 4.0 * 3.0 * 12.0  # 仅作量级参考：2 FMA × 4 宽 AVX2 × 3GHz × 12 核（理论上界，混合架构不达）
+# 经验参考带宽（GB/s）：来自 omp_static 高点的“理论最小流量估算”，
+# 并非 STREAM/硬件计数器独立测得的 DRAM 峰值；最小流量口径受缓存命中与
+# 亚毫秒计时波动影响，个别矩阵估算值可略高于该参考值，故只画参考线、不称“屋顶”。
+REF_BW_GBS = 42.0
 
 MATRIX_ORDER = ["bcsstk18", "bcsstk30", "bcsstk31", "bcsstk32", "cfd1", "af_shell1"]
 IMPL_LABEL = {
@@ -83,14 +84,13 @@ def main():
 
     # ---------- 图1：各矩阵最佳加速比 ----------
     fig, ax = plt.subplots(figsize=(8, 4.5))
-    colors = ["#4C72B0" if i == "serial" else "#55A868" for i in best.impl]
     bars = ax.bar(best.matrix, best.speedup_vs_serial, color="#55A868")
     ax.axhline(1.0, color="gray", ls="--", lw=1)
     for b, v in zip(bars, best.speedup_vs_serial):
         ax.text(b.get_x() + b.get_width() / 2, v + 0.05, f"{v:.2f}x",
                 ha="center", va="bottom", fontsize=10)
     ax.set_ylabel("加速比（相对朴素串行）")
-    ax.set_title("各矩阵最佳配置相对朴素串行的加速比")
+    ax.set_title("最佳加速比")
     ax.set_ylim(0, max(best.speedup_vs_serial) * 1.18)
     plt.xticks(rotation=20)
     plt.tight_layout()
@@ -109,7 +109,7 @@ def main():
     ax.set_xticklabels(["1", "2", "4", "8", "16"])
     ax.set_xlabel("OpenMP 线程数")
     ax.set_ylabel("平均耗时 (ms，越低越好)")
-    ax.set_title("omp_static 线程扩展性（warmup10/repeat30 均值）")
+    ax.set_title("线程扩展性")
     ax.legend(fontsize=8, ncol=2)
     ax.grid(True, ls=":", alpha=0.6)
     plt.tight_layout()
@@ -126,16 +126,14 @@ def main():
     sel = pd.DataFrame(sel)
     labels = [f"{m}\n{IMPL_LABEL[i]}" for m, i in zip(sel.matrix, sel.impl)]
     x = range(len(sel))
-    fig, (a1, a2) = plt.subplots(1, 2, figsize=(13, 4.8))
-    a1.bar(x, sel.gflops, color=["#4C72B0", "#C44E52", "#55A868"][:0] or "#4C72B0")
-    # 按实现着色
     cmap = {"serial": "#4C72B0", "serial_unroll": "#C44E52", "omp_static": "#55A868"}
+    fig, (a1, a2) = plt.subplots(1, 2, figsize=(13, 4.8))
     a1.bar(x, sel.gflops, color=[cmap[i] for i in sel.impl])
     a1.set_xticks(list(x)); a1.set_xticklabels(labels, rotation=55, ha="right", fontsize=7)
     a1.set_ylabel("GFLOPS"); a1.set_title("双精度浮点吞吐")
     a2.bar(x, sel.bandwidth_gbs, color=[cmap[i] for i in sel.impl])
     a2.set_xticks(list(x)); a2.set_xticklabels(labels, rotation=55, ha="right", fontsize=7)
-    a2.set_ylabel("实测最小流量带宽 (GB/s)"); a2.set_title("内存带宽（理论最小流量口径）")
+    a2.set_ylabel("最小流量估算带宽 (GB/s)"); a2.set_title("最小流量带宽")
     plt.tight_layout()
     plt.savefig(os.path.join(FIG, "fig_gflops_bw.png"), dpi=150)
     plt.close()
@@ -143,7 +141,6 @@ def main():
     # ---------- 图4：Roofline 散点 ----------
     # 理论算术强度由 CSR 布局决定（与实现无关）：每 nnz 最小流量 = 8B(values)+4B(col_idx)，
     # 另加 row_ptr(4B/行) 与 y(8B/行)；AI = 2*nnz / bytes_theory。
-    # 同一矩阵的不同实现落在同一 AI 竖线上，优化后点上移、逼近带宽屋顶。
     df["bytes_theory"] = df.nnz * 12.0 + (df.rows + 1) * 4.0 + df.rows * 8.0
     df["ai_theory"] = 2.0 * df.nnz / df.bytes_theory
     fig, ax = plt.subplots(figsize=(8.6, 5.2))
@@ -155,23 +152,23 @@ def main():
             continue
         ax.scatter(sub.ai_theory, sub.gflops, marker=marker, c=color, s=52,
                    label=IMPL_LABEL[impl], alpha=0.85, edgecolors="white", linewidths=0.5)
-    # 经验带宽屋顶（实测 omp_static16 峰值约 42 GB/s）：GFLOPS = BW * AI
+    # 经验参考带宽线（非硬件峰值）：GFLOPS = BW * AI，仅作量级参照
     ai_lo, ai_hi = df.ai_theory.min() * 0.985, df.ai_theory.max() * 1.015
-    ax.plot([ai_lo, ai_hi], [PEAK_BW_GBS * ai_lo, PEAK_BW_GBS * ai_hi],
-            "k--", lw=1.5, label=f"带宽屋顶（实测峰值 ~{PEAK_BW_GBS:.0f} GB/s）")
+    ax.plot([ai_lo, ai_hi], [REF_BW_GBS * ai_lo, REF_BW_GBS * ai_hi],
+            "k--", lw=1.5, label=f"带宽经验参考 ~{REF_BW_GBS:.0f} GB/s（最小流量估算，非峰值）")
     ax.set_xlim(ai_lo, ai_hi)
     ax.set_ylim(0, 9.0)
     ax.set_xlabel("算术强度 AI = 2·nnz / 最小字节流量 (FLOP/Byte)")
     ax.set_ylabel("性能 (GFLOPS)")
-    ax.set_title("SpMV/CSR Roofline（双精度；AI 由 CSR 布局决定，点越高越逼近带宽屋顶）")
-    ax.legend(fontsize=8, loc="upper left")
+    ax.set_title("Roofline 分析")
+    ax.legend(fontsize=7.5, loc="upper left")
     ax.grid(True, ls=":", alpha=0.5)
     # 标注 omp_static16 各矩阵最佳点
     best16 = df[(df.impl == "omp_static") & (df.threads == 16)]
     for _, r in best16.iterrows():
         ax.annotate(r.matrix, (r.ai_theory, r.gflops), textcoords="offset points",
                     xytext=(7, 3), fontsize=7.5, color="#2E7D32")
-    ax.text(0.99, 0.03, "注：计算峰值（AVX2 双精度）远高于此区间，瓶颈为内存带宽/随机访存",
+    ax.text(0.99, 0.03, "注：AVX2 双精度计算峰值远高于此区间，瓶颈为内存带宽/随机访存；参考线非实测硬件上限",
             transform=ax.transAxes, ha="right", va="bottom", fontsize=7.5, color="#555")
     plt.tight_layout()
     plt.savefig(os.path.join(FIG, "fig_roofline.png"), dpi=150)
