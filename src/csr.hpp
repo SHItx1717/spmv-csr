@@ -26,6 +26,14 @@ void spmv_serial(const CSRMatrix& A, const std::vector<double>& x,
 void spmv_omp(const CSRMatrix& A, const std::vector<double>& x,
               std::vector<double>& y, int threads);
 
+// 优化版 V1：OpenMP 静态行块调度（避免 dynamic,1 的 per-row 调度开销）+ 行内 4 路累加器
+void spmv_omp_static(const CSRMatrix& A, const std::vector<double>& x,
+                     std::vector<double>& y, int threads);
+
+// 优化版 V2：串行行内 4 路累加器 + 循环展开（打破 sum 依赖链，提升 ILP）
+void spmv_serial_unroll(const CSRMatrix& A, const std::vector<double>& x,
+                        std::vector<double>& y, int threads = 1);
+
 // 两个结果向量的最大相对误差（分母至少为 1，避免零向量除零）
 double max_rel_diff(const std::vector<double>& a, const std::vector<double>& b);
 
