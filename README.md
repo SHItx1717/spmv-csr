@@ -4,7 +4,7 @@
 - 组长：石婷萱（学号 2024141530095），单人组队
 - 仓库性质：**核心仓库（代码 + commit 历史）**，public，地址 <https://github.com/SHItx1717/spmv-csr>
 - Fork 关系：本仓库在 GitHub 上 **fork 自** <https://github.com/weifengliu-ssslab/Benchmark_SpMV_using_CSR5>（页面显示 “forked from …”），
-  在 fork 基础上以**自研 CSR/OpenMP 实现**为主线（CSR 读取器 + 串行 / OpenMP / 优化内核 + 基准脚本），完整 commit 历史见 `master` 分支。
+  在 fork 基础上以**自研 CSR/OpenMP 实现**为主线（CSR 读取器 + 串行 / OpenMP / 优化内核 + 基准脚本 + 单元测试 + 带宽/调度微基准），完整 commit 历史见 `master` 分支。
 
 > 说明：本仓库既是课程要求的**核心仓库**，也是上游基准的个人 fork（fork 关系在仓库创建时建立，与分支内容无关）；
 > 本地另配置 `upstream` remote 指向原始上游以便溯源（见第 2 节）。早期独立备份仓库 `SHItx1717/spmv-csr-self` 仅为改造前留档，**核心以本仓库为准**。
@@ -17,6 +17,12 @@
 使用 SuiteSparse Matrix Collection 的 6 个真实矩阵统一测量耗时、GFLOPS、理论最小流量带宽与加速比，
 并与 Roofline / 缓存 / CPI 等课程模型对照。
 
+此外还包含三项加固实验：
+
+- **自动化正确性单元测试**（`tests/`，30 项断言，不依赖第三方框架）；
+- **STREAM 风格实测内存带宽微基准**（`tools/bandwidth_bench.cpp`，copy/scale/add/triad × 线程扫描）；
+- **OpenMP 调度策略对比实验**（`tools/schedule_bench.cpp`，同一朴素内核仅改变 static/dynamic/guided）。
+
 ## 2. 仓库与上游关系
 
 | 角色 | 地址 | 说明 |
@@ -25,7 +31,8 @@
 | **核心仓库（本仓库，即上游 fork）** | <https://github.com/SHItx1717/spmv-csr> | GitHub 上 fork=True、parent 为上述上游；自研代码与完整 commit 历史在 `master`；`origin` 指向本仓库，`upstream` 指向原始上游 |
 | 资料仓库（文档 / 报告 / 日志） | <https://github.com/SHItx1717/spmv-csr-docs> | 报告 PDF/LaTeX/Markdown、环境记录、数据许可、实验日志 |
 | 改造前独立备份（非核心） | <https://github.com/SHItx1717/spmv-csr-self> | 由原独立核心仓库改名保留的备份，仅作历史留档，评分以 `spmv-csr` 为准 |
-| 向上游 PR | 无 | 当前为自研实现，尚未向上游提交 PR（可选加分项；上游近年维护不活跃） |
+| 向 fork 来源上游（CSR5）PR | 无 | 核心仓库 fork 自 CSR5；该上游近年维护不活跃（外部 PR 长期未合并），未向其提交 PR |
+| 同域开源贡献（**非** fork 来源） | [ddemidov/amgcl#327](https://github.com/ddemidov/amgcl/pull/327) | 已提交 OpenMP 构建开关修复（issue #235），截至提交时状态 open、待维护者 review；是否计入课程“PR 被上游合并”加分以教师评阅口径为准 |
 
 本地 remote 配置（`origin` 为本 fork，`upstream` 为原始上游）：
 
@@ -44,18 +51,30 @@ spmv-csr/
 ├── src/
 │   ├── csr.hpp / csr.cpp     # CSR 结构、Matrix Market 读取、随机矩阵、serial/omp/优化内核、误差校验
 │   └── benchmark.cpp         # 基准主程序：预热、重复计时、统计、CSV 输出、正确性校验
+├── tests/
+│   └── test_csr.cpp         # 单元测试：MTX 解析/对称展开/合并/pattern、手算 SpMV、四内核一致性
+├── tools/
+│   ├── bandwidth_bench.cpp   # STREAM 风格带宽微基准（copy/scale/add/triad）
+│   └── schedule_bench.cpp    # static/dynamic/guided 调度策略对比（同一朴素内核）
 ├── scripts/
-│   ├── build.ps1             # 用 MSYS2 UCRT64 GCC 编译
-│   ├── download_matrices.ps1# 下载并解压 6 个 SuiteSparse 矩阵
+│   ├── build.ps1             # 用 MSYS2 UCRT64 GCC 编译主基准 build/spmv_bench.exe
+│   ├── download_matrices.ps1 # 下载并解压 6 个 SuiteSparse 矩阵
 │   ├── run_bench.ps1         # 单矩阵 / 随机矩阵基准（封装 exe）
 │   ├── run_all_bench.ps1     # 正式基线：serial + omp(dynamic,1) × 1/2/4/8/16
 │   ├── run_opt_bench.ps1     # 正式优化：serial_unroll + omp_static × 1/2/4/8/16
-│   └── make_figures.py       # 合并两份 CSV、去重取最快、算加速比并绘制 4 张图
+│   ├── run_tests.ps1         # 编译并运行单元测试，输出存档 results/test_output.txt
+│   ├── run_bandwidth.ps1     # 带宽微基准：4 内核 × 1/2/4/8/16 线程
+│   ├── run_schedule_bench.ps1# 调度对比：6 矩阵 × 1/2/4/8/16 线程 × static/dynamic/guided
+│   └── make_figures.py       # 合并 CSV、去重取最快、算加速比并绘制 6 张图
 ├── data/                     # 矩阵大文件不入库；仅 README.md 与 sources.md 入库
 │   ├── README.md
 │   └── sources.md            # 6 个矩阵的出处、URL、CC-BY 4.0 许可登记
-└── results/                  # 原始计时 CSV（入库）+ summary.csv + figures/ 四张图
+└── results/                  # 原始计时 CSV（入库）+ summary.csv + test_output.txt + figures/ 六张图
 ```
+
+> 说明：`tests/` 与 `tools/` 下的程序各含 `main`，**不**被 `build.ps1`（只编译 `src/*.cpp` 到同一个 exe）纳入；
+> 它们由 `run_tests.ps1` / `run_bandwidth.ps1` / `run_schedule_bench.ps1` 单独编译。
+> 这三个脚本统一在 ASCII 临时目录（`%TEMP%\spmv_*_build`）编译，以兼容非 ASCII 仓库路径下 MinGW `ld` 的输出路径编码问题。
 
 ## 4. 环境要求
 
@@ -74,7 +93,7 @@ spmv-csr/
 git clone https://github.com/SHItx1717/spmv-csr.git
 cd spmv-csr
 
-# 1) 编译（生成 build/spmv_bench.exe）
+# 1) 编译主基准（生成 build/spmv_bench.exe）
 pwsh -File scripts/build.ps1
 
 # 2) 下载 6 个真实矩阵到 data/（大文件不入库；直连失败时脚本/代理见 data/sources.md）
@@ -86,13 +105,22 @@ pwsh -File scripts/run_all_bench.ps1
 # 4) 正式优化：serial_unroll + omp_static，warmup10 / repeat30
 pwsh -File scripts/run_opt_bench.ps1
 
-# 5) 汇总 CSV 并绘图（首次需建虚拟环境并装依赖）
+# 5) 自动化正确性单元测试（不依赖下载矩阵，30 项断言；输出 results/test_output.txt）
+pwsh -File scripts/run_tests.ps1
+
+# 6) STREAM 风格实测带宽（copy/scale/add/triad × 1/2/4/8/16，warmup5/repeat20）
+pwsh -File scripts/run_bandwidth.ps1
+
+# 7) OpenMP 调度策略对比（6 矩阵 × 1/2/4/8/16 × static/dynamic/guided，warmup10/repeat30）
+pwsh -File scripts/run_schedule_bench.ps1
+
+# 8) 汇总 CSV 并绘图（首次需建虚拟环境并装依赖；自动生成 6 张图）
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install matplotlib pandas
 .\.venv\Scripts\python.exe scripts/make_figures.py
 ```
 
-也可直接运行可执行文件（参数以 `benchmark.cpp` 为准）：
+也可直接运行主基准可执行文件（参数以 `benchmark.cpp` 为准）：
 
 ```powershell
 # 真实矩阵（注意 .mtx 为嵌套路径，且一律用相对路径，规避中文绝对路径编码问题）
@@ -110,6 +138,8 @@ python -m venv .venv
 
 ## 6. 测量口径（与报告一致）
 
+### 6.1 主基准（SpMV）
+
 - **耗时**：每个配置 warmup=10 次、repeat=30 次，计时仅包裹正式 repeat 调用（不含读取与校验），报告取 30 次均值（CSV 另存 min/max/std）；
 - **GFLOPS**：\(2\cdot\mathrm{nnz}/t\)（每个非零元计 1 次乘 + 1 次加）；
 - **带宽（理论最小流量口径，保守估计）**：
@@ -122,6 +152,25 @@ python -m venv .venv
 - **加速比**：同一矩阵、同一输入、同一编译 flags 下，朴素串行平均耗时 / 该配置平均耗时；
 - **线程扫描**：OpenMP 取 1/2/4/8/16，串行固定单线程。
 
+### 6.2 STREAM 风格实测带宽（独立微基准）
+
+- 程序 `tools/bandwidth_bench.cpp`，数组规模 \(n=2^{25}\)（256 MB/数组，3 个数组约 768 MB，远超末级缓存）；
+- 四内核 copy/scale/add/triad，按 STREAM 惯例计流量：copy/scale 每元素 16 B（2 次传输），add/triad 每元素 24 B（3 次传输）；
+- warmup=5、repeat=20，报告 mean 与 min 时间对应的 mean/peak GB/s，并输出校验和防止死代码消除；
+- 本机 t=16 triad peak ≈ **49.9 GB/s**（mean ≈ 48.7），单线程 triad peak ≈ 22.2 GB/s；该值为**连续流式**带宽，SpMV 随机 gather 的最小流量估算（37.7–44.4 GB/s）低于它，属预期。
+
+### 6.3 调度策略对比（隔离变量）
+
+- `tools/schedule_bench.cpp` 使用**同一朴素行并行内核**（行内单累加器，**不含** 4 路累加器），仅把 `schedule` 改为 static / dynamic,1 / guided；
+- 目的是隔离“调度策略”变量；其绝对耗时与正式优化版 `omp_static`（static + 行内 4 路累加）**不可直接比较**；
+- warmup=10、repeat=30，6 矩阵 × 1/2/4/8/16 线程，CSV 存 `results/bench_schedule_*.csv`；各调度结果与串行参考误差均为 0（行内累加顺序一致）。
+
+### 6.4 自动化单元测试
+
+- `tests/test_csr.cpp` 共 30 项断言：MTX 解析（general / symmetric 展开 / 重复列合并 / pattern 默认值）、手算 SpMV、
+  serial/omp/omp_static/serial_unroll 与串行参考一致性、`max_rel_diff` 语义；
+- `scripts/run_tests.ps1` 编译运行并把输出存档到 `results/test_output.txt`（本机结果：30 checks / 0 failures）。
+
 ## 7. 正式结果摘要（均值，warmup10/repeat30）
 
 | 矩阵 | 朴素串行 (ms) | 最佳配置 | 最佳耗时 (ms) | GFLOPS | 带宽 (GB/s) | 加速比 |
@@ -133,21 +182,30 @@ python -m venv .venv
 | cfd1      | 2.1573 | OMP静态 t=16 | 0.5421 | 6.75 | 42.04 | **3.98×** |
 | af_shell1 | 18.3404| OMP静态 t=16 | 5.2025 | 6.76 | 41.73 | **3.53×** |
 
-完整数据见 `results/bench_all_20261217_123927.csv`、`results/bench_opt_20261217_125100.csv` 与 `results/summary.csv`，
-图表见 `results/figures/`（加速比、线程扩展、GFLOPS/带宽、Roofline）。
+完整数据见 `results/bench_all_20261217_123927.csv`、`results/bench_opt_20261217_125100.csv`、
+`results/bench_schedule_20261217_162901.csv`、`results/bandwidth_20261217_162803.csv` 与 `results/summary.csv`，
+图表见 `results/figures/`（加速比、线程扩展、GFLOPS/带宽、Roofline、STREAM 带宽、调度对比，共 6 张）。
+
+**调度对比要点（朴素内核，mean_ms）**：`dynamic,1` 因逐行调度开销在所有矩阵/线程下均显著最慢（大矩阵高线程仍达 2–23 ms）；
+`guided` 在大矩阵高线程（t=8/16）普遍最快（如 bcsstk30 t=16：static 0.943 / dynamic 1.995 / guided 0.469 ms；
+af_shell1 t=16：4.927 / 23.095 / 4.624 ms）；`static` 在小矩阵与中等线程（如 bcsstk18 t=4 0.079 ms）仍有优势。
 
 ## 8. 提交规范与开发记录
 
-- 分阶段提交：初始化 → 冒烟 → 下载脚本 → 基线正式基准 → 优化代码 → 优化基准 → 图表，commit message 说明改动与验证方式；
-- `results/` 下原始 CSV 与图表随仓库提交；`build/`、`.venv/` 与大型矩阵不入库；
+- 分阶段提交：初始化 → 冒烟 → 下载脚本 → 基线正式基准 → 优化代码 → 优化基准 → 图表 → 单元测试 → 带宽微基准 → 调度对比 → 图表扩展，commit message 说明改动与验证方式；
+- `results/` 下原始 CSV、测试输出与图表随仓库提交；`build/`、`.venv/` 与大型矩阵不入库；
 - 三仓库（核心 / 资料 / 上游 fork）在评分结束前保持 **public**，评分结束后方可转私有；
 - 报告正文与 PDF 在资料仓库 `spmv-csr-docs/report/`，六部分结构与课程模板一致。
 
 ## 9. 后续工作（当前未完成，如实列出）
 
-- [ ] 硬件性能计数器（perf / PCM / VTune）测量真实 DRAM 流量、缓存命中率与 CPI；
+- [x] 自动化正确性单元测试（`tests/`，30 项断言，`run_tests.ps1`）；
+- [x] STREAM 风格实测连续流式带宽微基准（`tools/bandwidth_bench.cpp`）；
+- [x] static/dynamic/guided 调度策略隔离对比（`tools/schedule_bench.cpp`）；
+- [x] 向同域开源项目 ddemidov/amgcl 提交低风险构建修复 PR #327（open 待 review，非本仓库 fork 来源）；
+- [ ] 硬件性能计数器（perf / PCM / VTune）测量 SpMV 真实 DRAM 流量、缓存命中率与 CPI（STREAM 仅测连续流式带宽，不等同 SpMV 随机访存流量）；
 - [ ] AVX2 gather 内联向量化与矩阵重排序（Cuthill–McKee / 按列重排）改善 `x` 访问局部性；
 - [ ] 线程亲和绑定（`OMP_PROC_BIND` / `OMP_PLACES`）以稳定混合 P/E 核调度；
 - [ ] 补充非对称、行宽高度不均的图矩阵（如 cage12）检验负载均衡；
 - [ ] float 混合精度压缩以减半带宽；
-- [ ] 向上游提交低风险改进 PR（可选，争取 +10%；当前 PR 为“无”）。
+- [ ] 若 amgcl#327 被合并，按教师口径更新 PR 状态；若被要求修改则响应 review。
