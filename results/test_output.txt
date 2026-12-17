@@ -1,0 +1,11 @@
+=== SpMV/CSR unit tests ===
+[test] read general
+[test] read symmetric expansion
+[test] duplicate column merge
+[test] pattern default value
+[test] serial SpMV hand-computed
+[test] kernels consistency vs serial
+[test] max_rel_diff semantics
+----------------------------
+checks=30 failures=0
+ALL TESTS PASSED

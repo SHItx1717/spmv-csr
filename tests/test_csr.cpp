@@ -1,0 +1,185 @@
+// 自动化正确性单元测试：CSR 读取（含对称展开 / 重复列合并 / pattern）与各 SpMV 内核一致性。
+// 不依赖第三方测试框架；main 返回 0 表示全部通过，非 0 表示存在失败。
+// 编译：见 scripts/run_tests.ps1（链接 src/csr.cpp）。
+#include "csr.hpp"
+
+#include <cmath>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <string>
+#include <vector>
+
+using namespace spmv;
+
+static int g_failures = 0;
+static int g_checks = 0;
+
+#define CHECK(cond) do {                                                        \
+    ++g_checks;                                                                 \
+    if (!(cond)) {                                                              \
+        std::cerr << "  [FAIL] line " << __LINE__ << ": " #cond << "\n";        \
+        ++g_failures;                                                           \
+    }                                                                           \
+} while (0)
+
+// 把一段 Matrix Market 文本写入临时文件，返回路径（测试串行运行，使用固定文件名）。
+static std::string write_temp_mtx(const std::string& content) {
+    namespace fs = std::filesystem;
+    fs::path p = fs::temp_directory_path() / "spmv_csr_test_tmp.mtx";
+    { std::ofstream f(p, std::ios::binary); f << content; }
+    return p.string();
+}
+
+static bool approx(double a, double b, double tol = 1e-12) {
+    return std::fabs(a - b) <= tol * std::max(1.0, std::fabs(b));
+}
+
+// 1) 普通 general 矩阵：维度、行指针、列号、值与排序。
+static void test_read_general() {
+    std::cout << "[test] read general\n";
+    const std::string mtx =
+        "%%MatrixMarket matrix coordinate real general\n"
+        "3 3 4\n"
+        "1 1 2.0\n"
+        "1 3 1.0\n"
+        "2 2 3.0\n"
+        "3 2 4.0\n";
+    CSRMatrix A;
+    std::string err;
+    CHECK(read_mtx(write_temp_mtx(mtx), A, err));
+    CHECK(A.rows == 3 && A.cols == 3 && A.nnz == 4);
+    CHECK(A.row_ptr == std::vector<int>({0, 2, 3, 4}));
+    CHECK(A.col_idx == std::vector<int>({0, 2, 1, 1}));
+    CHECK(A.values == std::vector<double>({2.0, 1.0, 3.0, 4.0}));
+}
+
+// 2) symmetric 矩阵：上三角三元组应展开为完整对称矩阵（对角不重复镜像）。
+static void test_read_symmetric() {
+    std::cout << "[test] read symmetric expansion\n";
+    const std::string mtx =
+        "%%MatrixMarket matrix coordinate real symmetric\n"
+        "3 3 3\n"
+        "1 1 2.0\n"
+        "1 2 1.0\n"
+        "2 3 4.0\n";
+    CSRMatrix A;
+    std::string err;
+    CHECK(read_mtx(write_temp_mtx(mtx), A, err));
+    // 原始 3 条：对角 1 条 + 2 条非对角，镜像后 nnz = 1 + 2*2 = 5。
+    CHECK(A.rows == 3 && A.cols == 3 && A.nnz == 5);
+    CHECK(A.row_ptr == std::vector<int>({0, 2, 4, 5}));
+    CHECK(A.col_idx == std::vector<int>({0, 1, 0, 2, 1}));
+    CHECK(A.values == std::vector<double>({2.0, 1.0, 1.0, 4.0, 4.0}));
+}
+
+// 3) 同一行同一列的重复条目应合并求和。
+static void test_read_duplicate_merge() {
+    std::cout << "[test] duplicate column merge\n";
+    const std::string mtx =
+        "%%MatrixMarket matrix coordinate real general\n"
+        "2 2 3\n"
+        "1 1 1.0\n"
+        "1 1 2.0\n"
+        "2 2 5.0\n";
+    CSRMatrix A;
+    std::string err;
+    CHECK(read_mtx(write_temp_mtx(mtx), A, err));
+    CHECK(A.nnz == 2);  // 两条 (0,0) 合并为一条
+    CHECK(A.row_ptr == std::vector<int>({0, 1, 2}));
+    CHECK(A.col_idx == std::vector<int>({0, 1}));
+    CHECK(approx(A.values[0], 3.0));
+    CHECK(approx(A.values[1], 5.0));
+}
+
+// 4) pattern 矩阵无值，读取后默认值为 1.0。
+static void test_read_pattern() {
+    std::cout << "[test] pattern default value\n";
+    const std::string mtx =
+        "%%MatrixMarket matrix coordinate pattern general\n"
+        "2 2 2\n"
+        "1 1\n"
+        "2 2\n";
+    CSRMatrix A;
+    std::string err;
+    CHECK(read_mtx(write_temp_mtx(mtx), A, err));
+    CHECK(A.nnz == 2);
+    CHECK(A.values == std::vector<double>({1.0, 1.0}));
+}
+
+// 5) 串行 SpMV 对手算小矩阵结果正确。
+static void test_spmv_serial_hand() {
+    std::cout << "[test] serial SpMV hand-computed\n";
+    const std::string mtx =
+        "%%MatrixMarket matrix coordinate real general\n"
+        "3 3 4\n"
+        "1 1 2.0\n"
+        "1 3 1.0\n"
+        "2 2 3.0\n"
+        "3 2 4.0\n";
+    CSRMatrix A;
+    std::string err;
+    CHECK(read_mtx(write_temp_mtx(mtx), A, err));
+    std::vector<double> x = {1.0, 2.0, 3.0};
+    std::vector<double> y(3, 0.0);
+    spmv_serial(A, x, y, 1);
+    // y0 = 2*1 + 1*3 = 5 ; y1 = 3*2 = 6 ; y2 = 4*2 = 8
+    CHECK(approx(y[0], 5.0));
+    CHECK(approx(y[1], 6.0));
+    CHECK(approx(y[2], 8.0));
+}
+
+// 6) 各 OpenMP / 展开内核与串行参考一致（随机矩阵，容差宽松以容纳累加顺序差异）。
+static void test_kernels_consistency() {
+    std::cout << "[test] kernels consistency vs serial\n";
+    CSRMatrix A = make_random(600, 600, 10, 7);
+    CHECK(A.rows == 600 && A.nnz == 6000);
+    std::vector<double> x(A.cols, 1.0);
+    std::vector<double> y_ref(A.rows, 0.0), y(A.rows, 0.0);
+
+    spmv_serial(A, x, y_ref, 1);
+
+    spmv_omp(A, x, y, 4);
+    CHECK(max_rel_diff(y, y_ref) < 1e-9);
+
+    spmv_omp(A, x, y, 1);  // 单线程 OpenMP 路径
+    CHECK(max_rel_diff(y, y_ref) < 1e-9);
+
+    spmv_omp_static(A, x, y, 4);
+    CHECK(max_rel_diff(y, y_ref) < 1e-9);
+
+    spmv_serial_unroll(A, x, y, 1);
+    CHECK(max_rel_diff(y, y_ref) < 1e-9);
+}
+
+// 7) max_rel_diff 的基本语义。
+static void test_max_rel_diff() {
+    std::cout << "[test] max_rel_diff semantics\n";
+    CHECK(max_rel_diff({1.0, 2.0}, {1.0, 2.0}) == 0.0);
+    double d = max_rel_diff({1.0, 2.0}, {1.0, 3.0});
+    CHECK(approx(d, 1.0 / 3.0, 1e-12));
+}
+
+int main() {
+    std::cout << "=== SpMV/CSR unit tests ===\n";
+    test_read_general();
+    test_read_symmetric();
+    test_read_duplicate_merge();
+    test_read_pattern();
+    test_spmv_serial_hand();
+    test_kernels_consistency();
+    test_max_rel_diff();
+
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    fs::remove(fs::temp_directory_path() / "spmv_csr_test_tmp.mtx", ec);
+
+    std::cout << "----------------------------\n";
+    std::cout << "checks=" << g_checks << " failures=" << g_failures << "\n";
+    if (g_failures == 0) {
+        std::cout << "ALL TESTS PASSED\n";
+        return 0;
+    }
+    std::cerr << "TESTS FAILED\n";
+    return 1;
+}
