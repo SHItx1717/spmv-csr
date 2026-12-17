@@ -3,10 +3,11 @@
 - 课程：《计算机组成与体系结构》期末项目（**题目五 · SpMV/CSR 子题**，学习通精确子编号以课程平台为准，暂记 #5）
 - 组长：石婷萱（学号 2024141530095），单人组队
 - 仓库性质：**核心仓库（代码 + commit 历史）**，public，地址 <https://github.com/SHItx1717/spmv-csr>
+- Fork 关系：本仓库在 GitHub 上 **fork 自** <https://github.com/weifengliu-ssslab/Benchmark_SpMV_using_CSR5>（页面显示 “forked from …”），
+  在 fork 基础上以**自研 CSR/OpenMP 实现**为主线（CSR 读取器 + 串行 / OpenMP / 优化内核 + 基准脚本），完整 commit 历史见 `master` 分支。
 
-> 本仓库为**自研独立实现**（CSR 读取器 + 串行 / OpenMP / 优化内核 + 基准脚本），并非 GitHub 上的上游 fork；
-> 上游基准的个人 fork 另存于 <https://github.com/SHItx1717/Benchmark_SpMV_using_CSR5>，
-> 本仓库同时配置了 `upstream` remote 指向原始上游以固化来源关系（见第 2 节）。
+> 说明：本仓库既是课程要求的**核心仓库**，也是上游基准的个人 fork（fork 关系在仓库创建时建立，与分支内容无关）；
+> 本地另配置 `upstream` remote 指向原始上游以便溯源（见第 2 节）。早期独立备份仓库 `SHItx1717/spmv-csr-self` 仅为改造前留档，**核心以本仓库为准**。
 
 ## 1. 项目简介
 
@@ -21,16 +22,17 @@
 | 角色 | 地址 | 说明 |
 |---|---|---|
 | 上游原始仓库（fork 来源） | <https://github.com/weifengliu-ssslab/Benchmark_SpMV_using_CSR5> | MIT License，CSR5 跨平台 SpMV 学术基准（ICS'15），含 CPU AVX2 版本 |
-| 上游个人 fork（public） | <https://github.com/SHItx1717/Benchmark_SpMV_using_CSR5> | 由上述上游 Fork 而来，作为 fork 来源留档 |
-| **核心仓库（本仓库）** | <https://github.com/SHItx1717/spmv-csr> | 自研代码与完整 commit 历史；`origin` 指向本人仓库，`upstream` 指向原始上游 |
+| **核心仓库（本仓库，即上游 fork）** | <https://github.com/SHItx1717/spmv-csr> | GitHub 上 fork=True、parent 为上述上游；自研代码与完整 commit 历史在 `master`；`origin` 指向本仓库，`upstream` 指向原始上游 |
 | 资料仓库（文档 / 报告 / 日志） | <https://github.com/SHItx1717/spmv-csr-docs> | 报告 PDF/LaTeX/Markdown、环境记录、数据许可、实验日志 |
-| 向上游 PR | 无 | 当前为自研独立实现，尚未向上游提交 PR（可选加分项） |
+| 改造前独立备份（非核心） | <https://github.com/SHItx1717/spmv-csr-self> | 由原独立核心仓库改名保留的备份，仅作历史留档，评分以 `spmv-csr` 为准 |
+| 向上游 PR | 无 | 当前为自研实现，尚未向上游提交 PR（可选加分项；上游近年维护不活跃） |
 
-本地 remote 配置：
+本地 remote 配置（`origin` 为本 fork，`upstream` 为原始上游）：
 
 ```powershell
 git remote add origin https://github.com/SHItx1717/spmv-csr.git
 git remote add upstream https://github.com/weifengliu-ssslab/Benchmark_SpMV_using_CSR5.git
+git fetch upstream   # 可选：同步上游 CSR5 原始代码
 ```
 
 ## 3. 目录结构
