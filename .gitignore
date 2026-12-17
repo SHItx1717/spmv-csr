@@ -4,6 +4,10 @@ build/
 *.obj
 *.exe
 
+# Python 虚拟环境
+.venv/
+__pycache__/
+
 # 大型矩阵数据（保留 data/README.md 与下载脚本，不提交原始大文件）
 data/*.mtx
 data/*.mtx.gz
