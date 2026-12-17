@@ -1,0 +1,17 @@
+# 构建产物
+build/
+*.o
+*.obj
+*.exe
+
+# 大型矩阵数据（保留 data/README.md 与下载脚本，不提交原始大文件）
+data/*.mtx
+data/*.mtx.gz
+data/*.tar.gz
+data/*.zip
+!data/README.md
+
+# 临时文件
+*.tmp
+*.log
+~$*

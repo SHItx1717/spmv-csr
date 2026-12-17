@@ -1,0 +1,3 @@
+timestamp,matrix,impl,threads,rows,cols,nnz,repeat,warmup,mean_ms,min_ms,max_ms,std_ms,gflops,bandwidth_gbs,max_rel_err
+2026-12-17 12:21:15,random_20000x20000_k10,serial,1,20000,20000,200000,5,2,0.16214,0.1442,0.2274,0.0326795,2.467,16.2822,0
+2026-12-17 12:21:15,random_20000x20000_k10,omp,16,20000,20000,200000,5,2,1.2104,0.9862,1.5747,0.207215,0.330469,2.1811,0
