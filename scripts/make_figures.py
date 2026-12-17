@@ -5,7 +5,9 @@
   results/fig_speedup.png            各矩阵最佳配置相对朴素串行的加速比
   results/fig_thread_scaling.png     omp_static 线程扩展性（mean_ms 随线程数）
   results/fig_gflops_bw.png          GFLOPS 与最小流量估算带宽对比
-  results/fig_roofline.png           Roofline 散点（算术强度 vs 带宽/性能）
+  results/fig_roofline.png           Roofline 散点（算术强度 vs 带宽/性能，参考线用 STREAM 实测峰值）
+  results/fig_bandwidth.png          STREAM 风格实测带宽（copy/scale/add/triad × 线程）
+  results/fig_schedule.png           static/dynamic/guided 调度策略对比（同一朴素内核）
 用法：.venv\\Scripts\\python.exe scripts\\make_figures.py
 """
 import glob
@@ -26,10 +28,9 @@ os.makedirs(FIG, exist_ok=True)
 plt.rcParams["font.sans-serif"] = ["Microsoft YaHei", "SimHei", "DejaVu Sans"]
 plt.rcParams["axes.unicode_minus"] = False
 
-# 经验参考带宽（GB/s）：来自 omp_static 高点的“理论最小流量估算”，
-# 并非 STREAM/硬件计数器独立测得的 DRAM 峰值；最小流量口径受缓存命中与
-# 亚毫秒计时波动影响，个别矩阵估算值可略高于该参考值，故只画参考线、不称“屋顶”。
-REF_BW_GBS = 42.0
+# 兜底经验参考带宽（GB/s）：仅当缺少 STREAM 实测 CSV 时使用。
+# 正常情况下 Roofline 参考线由 bandwidth_*.csv 的 t=16 triad peak 动态决定（独立实测连续流式带宽）。
+REF_BW_GBS_FALLBACK = 42.0
 
 MATRIX_ORDER = ["bcsstk18", "bcsstk30", "bcsstk31", "bcsstk32", "cfd1", "af_shell1"]
 IMPL_LABEL = {
@@ -38,6 +39,13 @@ IMPL_LABEL = {
     "serial_unroll": "串行+4路累加",
     "omp_static": "OpenMP静态+4路累加",
 }
+SCHED_LABEL = {"static": "static", "dynamic": "dynamic,1", "guided": "guided"}
+
+
+def latest_csv(pattern):
+    files = sorted(glob.glob(os.path.join(RES, pattern)))
+    return files[-1] if files else None
+
 
 def load_all():
     frames = []
@@ -55,8 +63,106 @@ def load_all():
     )
     return df
 
+
+def load_bandwidth():
+    f = latest_csv("bandwidth_*.csv")
+    if not f:
+        return None
+    return pd.read_csv(f)
+
+
+def load_schedule():
+    f = latest_csv("bench_schedule_*.csv")
+    if not f:
+        return None
+    df = pd.read_csv(f)
+    # 同矩阵×调度×线程去重，取 mean_ms 最小一次
+    df = df.sort_values("mean_ms").drop_duplicates(
+        subset=["matrix", "schedule", "threads"], keep="first"
+    )
+    return df
+
+
+def bandwidth_peak(df_bw):
+    """取 t=16 triad 的 peak_gbs 作为 STREAM 实测连续流式带宽峰值（缺省回退经验值）。"""
+    if df_bw is None or df_bw.empty:
+        return None
+    sub = df_bw[(df_bw["threads"] == 16) & (df_bw["kernel"] == "triad")]
+    if sub.empty:
+        sub = df_bw[df_bw["kernel"] == "triad"]
+    if sub.empty:
+        return None
+    return float(sub["peak_gbs"].max())
+
+
+def make_bandwidth_fig(df_bw):
+    if df_bw is None or df_bw.empty:
+        print("跳过带宽图：未找到 bandwidth_*.csv")
+        return
+    styles = {
+        "copy": ("#4C72B0", "o"),
+        "scale": ("#55A868", "s"),
+        "add": ("#C44E52", "^"),
+        "triad": ("#8172B3", "D"),
+    }
+    fig, ax = plt.subplots(figsize=(8, 4.5))
+    for k in ["copy", "scale", "add", "triad"]:
+        sub = df_bw[df_bw["kernel"] == k].sort_values("threads")
+        if sub.empty:
+            continue
+        color, marker = styles[k]
+        ax.plot(sub.threads, sub.mean_gbs, marker=marker, color=color, label=f"{k} mean")
+        ax.plot(sub.threads, sub.peak_gbs, ls=":", color=color, alpha=0.45)
+    ax.set_xscale("log", base=2)
+    ax.set_xticks([1, 2, 4, 8, 16])
+    ax.set_xticklabels(["1", "2", "4", "8", "16"])
+    ax.set_xlabel("OpenMP 线程数")
+    ax.set_ylabel("带宽 (GB/s)")
+    ax.set_title("STREAM 风格实测内存带宽（实线 mean，点线 peak）")
+    ax.legend(fontsize=8, ncol=2)
+    ax.grid(True, ls=":", alpha=0.6)
+    plt.tight_layout()
+    plt.savefig(os.path.join(FIG, "fig_bandwidth.png"), dpi=150)
+    plt.close()
+    print("已写出 fig_bandwidth.png")
+
+
+def make_schedule_fig(df_sched):
+    if df_sched is None or df_sched.empty:
+        print("跳过调度图：未找到 bench_schedule_*.csv")
+        return
+    fig, axes = plt.subplots(2, 3, figsize=(13, 7.4), sharex=True)
+    for ax, m in zip(axes.flat, MATRIX_ORDER):
+        sub = df_sched[df_sched["matrix"] == m]
+        for sched, color, marker in [("static", "#4C72B0", "o"),
+                                     ("dynamic", "#C44E52", "s"),
+                                     ("guided", "#55A868", "^")]:
+            ss = sub[sub["schedule"] == sched].sort_values("threads")
+            if ss.empty:
+                continue
+            ax.semilogy(ss.threads, ss.mean_ms, marker=marker, color=color,
+                        label=SCHED_LABEL[sched])
+        ax.set_title(m, fontsize=10)
+        ax.grid(True, ls=":", alpha=0.5)
+        ax.set_xticks([1, 2, 4, 8, 16])
+        ax.set_xticklabels(["1", "2", "4", "8", "16"], fontsize=8)
+    axes.flat[0].set_ylabel("平均耗时 (ms, log)")
+    axes.flat[3].set_ylabel("平均耗时 (ms, log)")
+    axes.flat[0].legend(fontsize=7.5)
+    fig.supxlabel("OpenMP 线程数")
+    fig.suptitle("调度策略对比（同一朴素内核，仅 schedule 不同；mean_ms，log 纵轴）", fontsize=11)
+    plt.tight_layout(rect=[0, 0, 1, 0.95])
+    plt.savefig(os.path.join(FIG, "fig_schedule.png"), dpi=150)
+    plt.close()
+    print("已写出 fig_schedule.png")
+
+
 def main():
     df = load_all()
+    df_bw = load_bandwidth()
+    df_sched = load_schedule()
+    peak_bw = bandwidth_peak(df_bw)
+    ref_bw = peak_bw if peak_bw is not None else REF_BW_GBS_FALLBACK
 
     # 朴素串行基线时间（每矩阵）
     base = df[df.impl == "serial"][["matrix", "mean_ms", "gflops", "bandwidth_gbs"]].rename(
@@ -138,9 +244,7 @@ def main():
     plt.savefig(os.path.join(FIG, "fig_gflops_bw.png"), dpi=150)
     plt.close()
 
-    # ---------- 图4：Roofline 散点 ----------
-    # 理论算术强度由 CSR 布局决定（与实现无关）：每 nnz 最小流量 = 8B(values)+4B(col_idx)，
-    # 另加 row_ptr(4B/行) 与 y(8B/行)；AI = 2*nnz / bytes_theory。
+    # ---------- 图4：Roofline 散点（参考线用 STREAM 实测连续流式峰值） ----------
     df["bytes_theory"] = df.nnz * 12.0 + (df.rows + 1) * 4.0 + df.rows * 8.0
     df["ai_theory"] = 2.0 * df.nnz / df.bytes_theory
     fig, ax = plt.subplots(figsize=(8.6, 5.2))
@@ -152,10 +256,15 @@ def main():
             continue
         ax.scatter(sub.ai_theory, sub.gflops, marker=marker, c=color, s=52,
                    label=IMPL_LABEL[impl], alpha=0.85, edgecolors="white", linewidths=0.5)
-    # 经验参考带宽线（非硬件峰值）：GFLOPS = BW * AI，仅作量级参照
     ai_lo, ai_hi = df.ai_theory.min() * 0.985, df.ai_theory.max() * 1.015
-    ax.plot([ai_lo, ai_hi], [REF_BW_GBS * ai_lo, REF_BW_GBS * ai_hi],
-            "k--", lw=1.5, label=f"带宽经验参考 ~{REF_BW_GBS:.0f} GB/s（最小流量估算，非峰值）")
+    if peak_bw is not None:
+        ref_label = f"STREAM 实测连续流式峰值 ~{ref_bw:.1f} GB/s（t=16 triad min）"
+        ref_note = "注：参考线为 STREAM 风格微基准实测的连续流式带宽；SpMV 为随机 gather 访存，最小流量估算值低于该峰值"
+    else:
+        ref_label = f"带宽经验参考 ~{ref_bw:.0f} GB/s（最小流量估算，非峰值）"
+        ref_note = "注：缺少 STREAM 实测 CSV，参考线仅为经验量级；参考线非硬件实测上限"
+    ax.plot([ai_lo, ai_hi], [ref_bw * ai_lo, ref_bw * ai_hi],
+            "k--", lw=1.5, label=ref_label)
     ax.set_xlim(ai_lo, ai_hi)
     ax.set_ylim(0, 9.0)
     ax.set_xlabel("算术强度 AI = 2·nnz / 最小字节流量 (FLOP/Byte)")
@@ -163,19 +272,27 @@ def main():
     ax.set_title("Roofline 分析")
     ax.legend(fontsize=7.5, loc="upper left")
     ax.grid(True, ls=":", alpha=0.5)
-    # 标注 omp_static16 各矩阵最佳点
     best16 = df[(df.impl == "omp_static") & (df.threads == 16)]
     for _, r in best16.iterrows():
         ax.annotate(r.matrix, (r.ai_theory, r.gflops), textcoords="offset points",
                     xytext=(7, 3), fontsize=7.5, color="#2E7D32")
-    ax.text(0.99, 0.03, "注：AVX2 双精度计算峰值远高于此区间，瓶颈为内存带宽/随机访存；参考线非实测硬件上限",
+    ax.text(0.99, 0.03, ref_note,
             transform=ax.transAxes, ha="right", va="bottom", fontsize=7.5, color="#555")
     plt.tight_layout()
     plt.savefig(os.path.join(FIG, "fig_roofline.png"), dpi=150)
     plt.close()
 
+    # ---------- 图5：STREAM 实测带宽 ----------
+    make_bandwidth_fig(df_bw)
+
+    # ---------- 图6：调度策略对比 ----------
+    make_schedule_fig(df_sched)
+
     print(f"\n汇总已写出: {os.path.join(RES, 'summary.csv')}")
     print(f"图表已写出: {FIG}")
+    if peak_bw is not None:
+        print(f"STREAM 实测峰值参考: {peak_bw:.2f} GB/s")
+
 
 if __name__ == "__main__":
     main()
