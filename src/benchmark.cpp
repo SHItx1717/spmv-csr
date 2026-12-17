@@ -105,7 +105,7 @@ int main(int argc, char** argv) {
                      + static_cast<double>(A.rows) * sizeof(double);
         br.bandwidth_gbs = bytes / sec / 1e9;
 
-        if (id == "omp") {
+        if (id != "serial") {
             spmv_serial(A, x, y_ref, 1);
             br.max_rel_err = max_rel_diff(y, y_ref);
         }
@@ -121,6 +121,16 @@ int main(int argc, char** argv) {
         results.push_back(run_one("omp", threads,
             [](const CSRMatrix& M, const std::vector<double>& xx,
                std::vector<double>& yy, int t) { spmv_omp(M, xx, yy, t); }));
+    }
+    if (impl == "omp_static" || impl == "all") {
+        results.push_back(run_one("omp_static", threads,
+            [](const CSRMatrix& M, const std::vector<double>& xx,
+               std::vector<double>& yy, int t) { spmv_omp_static(M, xx, yy, t); }));
+    }
+    if (impl == "serial_unroll" || impl == "all") {
+        results.push_back(run_one("serial_unroll", 1,
+            [](const CSRMatrix& M, const std::vector<double>& xx,
+               std::vector<double>& yy, int t) { spmv_serial_unroll(M, xx, yy, t); }));
     }
 
     for (const auto& br : results) {

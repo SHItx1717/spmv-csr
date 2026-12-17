@@ -152,6 +152,42 @@ void spmv_omp(const CSRMatrix& A, const std::vector<double>& x,
     }
 }
 
+// 行内 4 路累加：把单个 sum 的串行依赖链拆成 4 条独立链，便于 CPU 乱序/向量化
+static inline double row_dot_unroll4(const CSRMatrix& A, const std::vector<double>& x, int r) {
+    int begin = A.row_ptr[r];
+    int end   = A.row_ptr[r + 1];
+    int k = begin;
+    double s0 = 0.0, s1 = 0.0, s2 = 0.0, s3 = 0.0;
+    for (; k + 3 < end; k += 4) {
+        s0 += A.values[k]     * x[A.col_idx[k]];
+        s1 += A.values[k + 1] * x[A.col_idx[k + 1]];
+        s2 += A.values[k + 2] * x[A.col_idx[k + 2]];
+        s3 += A.values[k + 3] * x[A.col_idx[k + 3]];
+    }
+    double sum = (s0 + s1) + (s2 + s3);
+    for (; k < end; ++k) sum += A.values[k] * x[A.col_idx[k]];
+    return sum;
+}
+
+// V1：静态行块调度。FEM/结构类对称矩阵各行非零数较均匀，static 把行均分到线程，
+// 避免 schedule(dynamic,1) 对每行一次的原子调度开销（朴素 omp 在 t=1 都显著变慢）。
+void spmv_omp_static(const CSRMatrix& A, const std::vector<double>& x,
+                     std::vector<double>& y, int threads) {
+    #pragma omp parallel for num_threads(threads) schedule(static)
+    for (int r = 0; r < A.rows; ++r) {
+        y[r] = row_dot_unroll4(A, x, r);
+    }
+}
+
+// V2：纯串行 + 4 路累加器（无 OpenMP 开销），用于衡量行内 ILP/展开的收益。
+void spmv_serial_unroll(const CSRMatrix& A, const std::vector<double>& x,
+                        std::vector<double>& y, int threads) {
+    (void)threads;
+    for (int r = 0; r < A.rows; ++r) {
+        y[r] = row_dot_unroll4(A, x, r);
+    }
+}
+
 double max_rel_diff(const std::vector<double>& a, const std::vector<double>& b) {
     double m = 0.0;
     for (size_t i = 0; i < a.size(); ++i) {
