@@ -1,0 +1,3 @@
+timestamp,matrix,impl,threads,rows,cols,nnz,repeat,warmup,mean_ms,min_ms,max_ms,std_ms,gflops,bandwidth_gbs,max_rel_err
+2026-12-17 12:34:31,bcsstk18,serial,1,11948,11948,149090,10,3,0.15345,0.15,0.1671,0.00489209,1.94317,12.5934,0
+2026-12-17 12:34:31,bcsstk18,omp,16,11948,11948,149090,10,3,0.75645,0.612,0.8938,0.0734888,0.394183,2.55464,0
