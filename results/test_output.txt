@@ -6,6 +6,7 @@
 [test] serial SpMV hand-computed
 [test] kernels consistency vs serial
 [test] max_rel_diff semantics
+[test] guided / float32 kernels and make_random guard
 ----------------------------
-checks=30 failures=0
+checks=36 failures=0
 ALL TESTS PASSED
