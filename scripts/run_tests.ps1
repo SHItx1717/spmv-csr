@@ -7,8 +7,14 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
 
-$gcc = 'E:\msys64\ucrt64\bin\g++.exe'
-if (-not (Test-Path $gcc)) { $gcc = 'g++' }
+# 编译器探测：环境变量 CXX -> 本机 MSYS2 UCRT64 默认路径（优先，避免 PATH 中旧 MinGW）-> PATH 中的 g++ -> 兜底 g++
+$gcc = $env:CXX
+if (-not $gcc -and (Test-Path 'E:\msys64\ucrt64\bin\g++.exe')) { $gcc = 'E:\msys64\ucrt64\bin\g++.exe' }
+if (-not $gcc) {
+    $cmd = Get-Command g++ -ErrorAction SilentlyContinue
+    if ($cmd) { $gcc = $cmd.Source }
+}
+if (-not $gcc) { $gcc = 'g++' }
 
 # 选择 ASCII 构建目录（若 TEMP 含非 ASCII 字符则回退到 ProgramData）
 $buildDir = Join-Path $env:TEMP 'spmv_csr_test_build'

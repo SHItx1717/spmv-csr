@@ -6,8 +6,14 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
 
-$gcc = 'E:\msys64\ucrt64\bin\g++.exe'
-if (-not (Test-Path $gcc)) { $gcc = 'g++' }
+# 编译器探测：环境变量 CXX -> 本机 MSYS2 UCRT64 默认路径（优先，避免 PATH 中旧 MinGW）-> PATH 中的 g++ -> 兜底 g++
+$gcc = $env:CXX
+if (-not $gcc -and (Test-Path 'E:\msys64\ucrt64\bin\g++.exe')) { $gcc = 'E:\msys64\ucrt64\bin\g++.exe' }
+if (-not $gcc) {
+    $cmd = Get-Command g++ -ErrorAction SilentlyContinue
+    if ($cmd) { $gcc = $cmd.Source }
+}
+if (-not $gcc) { $gcc = 'g++' }
 
 $buildDir = Join-Path $env:TEMP 'spmv_bw_build'
 if ($buildDir -match '[^\x00-\x7F]') { $buildDir = 'C:\ProgramData\spmv_bw_build' }
