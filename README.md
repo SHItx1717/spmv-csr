@@ -32,7 +32,7 @@
 | 资料仓库（文档 / 报告 / 日志） | <https://github.com/SHItx1717/spmv-csr-docs> | 报告 PDF/LaTeX/Markdown、环境记录、数据许可、实验日志 |
 | 改造前独立备份（非核心） | <https://github.com/SHItx1717/spmv-csr-self> | 由原独立核心仓库改名保留的备份，仅作历史留档，评分以 `spmv-csr` 为准 |
 | 向 fork 来源上游（CSR5）PR | 无 | 核心仓库 fork 自 CSR5；该上游近年维护不活跃（外部 PR 长期未合并），未向其提交 PR |
-| 同域开源贡献（**非** fork 来源） | [ddemidov/amgcl#327](https://github.com/ddemidov/amgcl/pull/327) | 已提交 OpenMP 构建开关修复（issue #235），截至提交时状态 open、待维护者 review；是否计入课程“PR 被上游合并”加分以教师评阅口径为准 |
+| 同域开源贡献（**非** fork 来源） | [ddemidov/amgcl#327](https://github.com/ddemidov/amgcl/pull/327) | OpenMP 构建开关修复（issue #235），2026-12-17 提交并于当日（UTC 18:34）被维护者 ddemidov 合并（merge commit `f741c2c`，1 文件 +14/−8）；是否计入课程“PR 被上游合并”加分以教师评阅口径为准 |
 
 本地 remote 配置（`origin` 为本 fork，`upstream` 为原始上游）：
 
@@ -202,10 +202,10 @@ af_shell1 t=16：4.927 / 23.095 / 4.624 ms）；`static` 在小矩阵与中等�
 - [x] 自动化正确性单元测试（`tests/`，30 项断言，`run_tests.ps1`）；
 - [x] STREAM 风格实测连续流式带宽微基准（`tools/bandwidth_bench.cpp`）；
 - [x] static/dynamic/guided 调度策略隔离对比（`tools/schedule_bench.cpp`）；
-- [x] 向同域开源项目 ddemidov/amgcl 提交低风险构建修复 PR #327（open 待 review，非本仓库 fork 来源）；
+- [x] 向同域开源项目 ddemidov/amgcl 提交低风险构建修复 PR #327，已于 2026-12-17（UTC）被维护者合并（merge commit `f741c2c`，非本仓库 fork 来源）；
 - [ ] 硬件性能计数器（perf / PCM / VTune）测量 SpMV 真实 DRAM 流量、缓存命中率与 CPI（STREAM 仅测连续流式带宽，不等同 SpMV 随机访存流量）；
 - [ ] AVX2 gather 内联向量化与矩阵重排序（Cuthill–McKee / 按列重排）改善 `x` 访问局部性；
 - [ ] 线程亲和绑定（`OMP_PROC_BIND` / `OMP_PLACES`）以稳定混合 P/E 核调度；
 - [ ] 补充非对称、行宽高度不均的图矩阵（如 cage12）检验负载均衡；
 - [ ] float 混合精度压缩以减半带宽；
-- [ ] 若 amgcl#327 被合并，按教师口径更新 PR 状态；若被要求修改则响应 review。
+- [x] amgcl#327 已于 2026-12-17（UTC）被维护者合并（merge commit `f741c2c`）；报告、README 与实验日志已同步为“已合并”，最终答题框按“已合并”如实填写（是否计入加分以教师口径为准）。
