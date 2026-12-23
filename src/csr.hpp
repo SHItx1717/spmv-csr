@@ -30,9 +30,30 @@ void spmv_omp(const CSRMatrix& A, const std::vector<double>& x,
 void spmv_omp_static(const CSRMatrix& A, const std::vector<double>& x,
                      std::vector<double>& y, int threads);
 
+// 优化版 V1b：与 V1 相同的行内 4 路累加器，仅把调度改为 guided（大矩阵高线程常优于 static）
+void spmv_omp_guided(const CSRMatrix& A, const std::vector<double>& x,
+                     std::vector<double>& y, int threads);
+
 // 优化版 V2：串行行内 4 路累加器 + 循环展开（打破 sum 依赖链，提升 ILP）
 void spmv_serial_unroll(const CSRMatrix& A, const std::vector<double>& x,
                         std::vector<double>& y, int threads = 1);
+
+// float32 量化版本：values/x/y 存为 float（每非零元 8B，较 double 减半），以精度换带宽
+struct CSRMatrixF {
+    int rows = 0;
+    int cols = 0;
+    long long nnz = 0;
+    std::vector<int> row_ptr;
+    std::vector<int> col_idx;
+    std::vector<float> values;
+};
+
+// 将 double CSR 矩阵的数值压缩为 float（结构数组与 col_idx 不变）
+CSRMatrixF to_float(const CSRMatrix& A);
+
+// float32 + OpenMP 静态调度 + 行内 4 路累加
+void spmv_omp_static_f32(const CSRMatrixF& A, const std::vector<float>& x,
+                         std::vector<float>& y, int threads);
 
 // 两个结果向量的最大相对误差（分母至少为 1，避免零向量除零）
 double max_rel_diff(const std::vector<double>& a, const std::vector<double>& b);

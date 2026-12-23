@@ -160,6 +160,30 @@ static void test_max_rel_diff() {
     CHECK(approx(d, 1.0 / 3.0, 1e-12));
 }
 
+// 8) guided 内核、float32 量化内核与 make_random 边界保护。
+static void test_p2_kernels() {
+    std::cout << "[test] guided / float32 kernels and make_random guard\n";
+    CSRMatrix A = make_random(240, 240, 8, 11);
+    std::vector<double> x(A.cols, 1.0), y_ref(A.rows, 0.0), y(A.rows, 0.0);
+    spmv_serial(A, x, y_ref, 1);
+
+    spmv_omp_guided(A, x, y, 4);
+    CHECK(max_rel_diff(y, y_ref) < 1e-9);
+
+    CSRMatrixF F = to_float(A);
+    CHECK(F.rows == A.rows && F.cols == A.cols && F.nnz == A.nnz);
+    CHECK(F.row_ptr == A.row_ptr && F.col_idx == A.col_idx);
+    CHECK(F.values.size() == A.values.size());
+    std::vector<float> xf(A.cols, 1.0f), yf(A.rows, 0.0f);
+    spmv_omp_static_f32(F, xf, yf, 4);
+    std::vector<double> yfd(yf.begin(), yf.end());
+    CHECK(max_rel_diff(yfd, y_ref) < 1e-4);  // float32 累加精度量级
+
+    // nnz_per_row > cols 时截断为每行 cols 个，不应死循环
+    CSRMatrix B = make_random(5, 5, 10, 3);
+    CHECK(B.rows == 5 && B.cols == 5 && B.nnz == 25);
+}
+
 int main() {
     std::cout << "=== SpMV/CSR unit tests ===\n";
     test_read_general();
@@ -169,6 +193,7 @@ int main() {
     test_spmv_serial_hand();
     test_kernels_consistency();
     test_max_rel_diff();
+    test_p2_kernels();
 
     namespace fs = std::filesystem;
     std::error_code ec;

@@ -6,6 +6,7 @@
 #include <cmath>
 #include <unordered_set>
 #include <climits>
+#include <stdexcept>
 
 namespace spmv {
 
@@ -96,6 +97,10 @@ bool read_mtx(const std::string& path, CSRMatrix& out, std::string& err) {
 }
 
 CSRMatrix make_random(int rows, int cols, int nnz_per_row, unsigned seed) {
+    if (rows <= 0 || cols <= 0 || nnz_per_row < 0)
+        throw std::invalid_argument("make_random: rows/cols must be > 0 and nnz_per_row >= 0");
+    // 每行最多 cols 个不同列，超过则截断，避免采样循环永不终止
+    if (nnz_per_row > cols) nnz_per_row = cols;
     CSRMatrix A;
     A.rows = rows;
     A.cols = cols;
@@ -176,6 +181,53 @@ void spmv_omp_static(const CSRMatrix& A, const std::vector<double>& x,
     #pragma omp parallel for num_threads(threads) schedule(static)
     for (int r = 0; r < A.rows; ++r) {
         y[r] = row_dot_unroll4(A, x, r);
+    }
+}
+
+// V1b：与 V1 完全相同的行内 4 路累加器，仅换 schedule(guided)，用于在正式实现中量化调度差异。
+void spmv_omp_guided(const CSRMatrix& A, const std::vector<double>& x,
+                     std::vector<double>& y, int threads) {
+    #pragma omp parallel for num_threads(threads) schedule(guided)
+    for (int r = 0; r < A.rows; ++r) {
+        y[r] = row_dot_unroll4(A, x, r);
+    }
+}
+
+static inline float row_dot_unroll4_f32(const CSRMatrixF& A, const std::vector<float>& x, int r) {
+    int begin = A.row_ptr[r];
+    int end   = A.row_ptr[r + 1];
+    int k = begin;
+    float s0 = 0.0f, s1 = 0.0f, s2 = 0.0f, s3 = 0.0f;
+    for (; k + 3 < end; k += 4) {
+        s0 += A.values[k]     * x[A.col_idx[k]];
+        s1 += A.values[k + 1] * x[A.col_idx[k + 1]];
+        s2 += A.values[k + 2] * x[A.col_idx[k + 2]];
+        s3 += A.values[k + 3] * x[A.col_idx[k + 3]];
+    }
+    float sum = (s0 + s1) + (s2 + s3);
+    for (; k < end; ++k) sum += A.values[k] * x[A.col_idx[k]];
+    return sum;
+}
+
+CSRMatrixF to_float(const CSRMatrix& A) {
+    CSRMatrixF F;
+    F.rows = A.rows;
+    F.cols = A.cols;
+    F.nnz = A.nnz;
+    F.row_ptr = A.row_ptr;
+    F.col_idx = A.col_idx;
+    F.values.resize(A.values.size());
+    for (size_t i = 0; i < A.values.size(); ++i)
+        F.values[i] = static_cast<float>(A.values[i]);
+    return F;
+}
+
+// float32 量化版：values/x/y 用 float（每非零元 values+col_idx 8B），静态调度 + 行内 4 路累加。
+void spmv_omp_static_f32(const CSRMatrixF& A, const std::vector<float>& x,
+                         std::vector<float>& y, int threads) {
+    #pragma omp parallel for num_threads(threads) schedule(static)
+    for (int r = 0; r < A.rows; ++r) {
+        y[r] = row_dot_unroll4_f32(A, x, r);
     }
 }
 

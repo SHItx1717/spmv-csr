@@ -112,6 +112,45 @@ int main(int argc, char** argv) {
         return br;
     };
 
+    // float32 量化版独立计时：CSR 数值与 x/y 预先转为 float，计时只包含 SpMV 内核（与 double 版同口径）
+    auto run_one_f32 = [&](const std::string& id, int th) -> BenchResult {
+        CSRMatrixF Af = to_float(A);
+        std::vector<float> xf(A.cols, 1.0f), yf(A.rows, 0.0f);
+        for (int w = 0; w < warmup; ++w) spmv_omp_static_f32(Af, xf, yf, th);
+
+        std::vector<double> times;
+        times.reserve(repeat);
+        for (int r = 0; r < repeat; ++r) {
+            auto t0 = std::chrono::steady_clock::now();
+            spmv_omp_static_f32(Af, xf, yf, th);
+            auto t1 = std::chrono::steady_clock::now();
+            times.push_back(std::chrono::duration<double, std::milli>(t1 - t0).count());
+        }
+
+        BenchResult br;
+        br.impl = id;
+        br.threads = th;
+        br.repeat = repeat;
+        br.warmup = warmup;
+        br.mean_ms = mean_of(times);
+        br.min_ms = *std::min_element(times.begin(), times.end());
+        br.max_ms = *std::max_element(times.begin(), times.end());
+        br.std_ms = stddev_of(times, br.mean_ms);
+
+        double sec = br.mean_ms / 1000.0;
+        br.gflops = 2.0 * static_cast<double>(A.nnz) / sec / 1e9;
+        // float32 最小流量：values(4B)+col_idx(4B) 每非零元、row_ptr 4B/行、y 4B/行
+        double bytes = static_cast<double>(A.nnz) * (sizeof(float) + sizeof(int))
+                     + static_cast<double>(A.rows + 1) * sizeof(int)
+                     + static_cast<double>(A.rows) * sizeof(float);
+        br.bandwidth_gbs = bytes / sec / 1e9;
+
+        spmv_serial(A, x, y_ref, 1);
+        std::vector<double> yf_d(yf.begin(), yf.end());
+        br.max_rel_err = max_rel_diff(yf_d, y_ref);
+        return br;
+    };
+
     if (impl == "serial" || impl == "both") {
         results.push_back(run_one("serial", 1,
             [](const CSRMatrix& M, const std::vector<double>& xx,
@@ -132,13 +171,21 @@ int main(int argc, char** argv) {
             [](const CSRMatrix& M, const std::vector<double>& xx,
                std::vector<double>& yy, int t) { spmv_serial_unroll(M, xx, yy, t); }));
     }
+    if (impl == "omp_guided" || impl == "all") {
+        results.push_back(run_one("omp_guided", threads,
+            [](const CSRMatrix& M, const std::vector<double>& xx,
+               std::vector<double>& yy, int t) { spmv_omp_guided(M, xx, yy, t); }));
+    }
+    if (impl == "omp_static_f32" || impl == "all") {
+        results.push_back(run_one_f32("omp_static_f32", threads));
+    }
 
     for (const auto& br : results) {
         std::cout << "[" << br.impl << "] threads=" << br.threads
                   << " mean=" << br.mean_ms << " ms min=" << br.min_ms
                   << " max=" << br.max_ms << " std=" << br.std_ms
                   << " GFLOPS=" << br.gflops << " BW=" << br.bandwidth_gbs << " GB/s";
-        if (br.impl == "omp") std::cout << " max_rel_err=" << br.max_rel_err;
+        if (br.impl != "serial") std::cout << " max_rel_err=" << br.max_rel_err;
         std::cout << "\n";
     }
 

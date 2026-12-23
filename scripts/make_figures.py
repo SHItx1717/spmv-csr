@@ -8,6 +8,8 @@
   results/fig_roofline.png           Roofline 散点（算术强度 vs 带宽/性能，参考线用 STREAM 实测峰值）
   results/fig_bandwidth.png          STREAM 风格实测带宽（copy/scale/add/triad × 线程）
   results/fig_schedule.png           static/dynamic/guided 调度策略对比（同一朴素内核）
+  results/fig_p2.png                 P2 扩展：static vs guided vs float32（16 线程耗时 + 各实现最佳加速比）
+  results/p2_summary.csv             P2 基准（bench_p2_*.csv）汇总（含相对串行/16线程 static 加速比）
 用法：.venv\\Scripts\\python.exe scripts\\make_figures.py
 """
 import glob
@@ -17,6 +19,7 @@ import sys
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+import numpy as np
 import pandas as pd
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -118,7 +121,7 @@ def make_bandwidth_fig(df_bw):
     ax.set_xticklabels(["1", "2", "4", "8", "16"])
     ax.set_xlabel("OpenMP 线程数")
     ax.set_ylabel("带宽 (GB/s)")
-    ax.set_title("STREAM 风格实测内存带宽（实线 mean，点线 peak）")
+    ax.set_title("STREAM 实测内存带宽")
     ax.legend(fontsize=8, ncol=2)
     ax.grid(True, ls=":", alpha=0.6)
     plt.tight_layout()
@@ -150,17 +153,116 @@ def make_schedule_fig(df_sched):
     axes.flat[3].set_ylabel("平均耗时 (ms, log)")
     axes.flat[0].legend(fontsize=7.5)
     fig.supxlabel("OpenMP 线程数")
-    fig.suptitle("调度策略对比（同一朴素内核，仅 schedule 不同；mean_ms，log 纵轴）", fontsize=11)
+    fig.suptitle("调度策略对比", fontsize=11)
     plt.tight_layout(rect=[0, 0, 1, 0.95])
     plt.savefig(os.path.join(FIG, "fig_schedule.png"), dpi=150)
     plt.close()
     print("已写出 fig_schedule.png")
 
 
+P2_LABEL = {
+    "omp_static": "静态+4路累加",
+    "omp_guided": "guided+4路累加",
+    "omp_static_f32": "float32静态+4路累加",
+}
+
+
+def load_p2():
+    frames = []
+    for f in sorted(glob.glob(os.path.join(RES, "bench_p2_*.csv"))):
+        frames.append(pd.read_csv(f))
+    if not frames:
+        return None
+    df = pd.concat(frames, ignore_index=True)
+    # 多轮会话合并：同矩阵×实现×线程取 mean_ms 最小的一次（与 summary 去重口径一致）
+    df = df.sort_values("mean_ms").drop_duplicates(
+        subset=["matrix", "impl", "threads"], keep="first"
+    )
+    return df
+
+
+def make_p2_fig(df_p2):
+    if df_p2 is None or df_p2.empty:
+        print("跳过 P2 图：未找到 bench_p2_*.csv")
+        return
+    base = df_p2[df_p2.impl == "serial"][["matrix", "mean_ms"]].rename(
+        columns={"mean_ms": "serial_ms"}
+    )
+    d = df_p2.merge(base, on="matrix", how="left")
+    d["speedup_vs_serial"] = d["serial_ms"] / d["mean_ms"]
+    st16 = d[(d.impl == "omp_static") & (d.threads == 16)][["matrix", "mean_ms"]].rename(
+        columns={"mean_ms": "static16_ms"}
+    )
+    d = d.merge(st16, on="matrix", how="left")
+    d["speedup_vs_static16"] = d["static16_ms"] / d["mean_ms"]
+    d = d.sort_values(["matrix", "impl", "threads"])
+    d.to_csv(os.path.join(RES, "p2_summary.csv"), index=False, encoding="utf-8-sig")
+
+    print("=== P2 扩展：各实现最佳配置（同会话串行基线） ===")
+    impls = ["omp_static", "omp_guided", "omp_static_f32"]
+    for m in MATRIX_ORDER:
+        parts = []
+        for imp in impls:
+            sub = d[(d.matrix == m) & (d.impl == imp)]
+            if sub.empty:
+                continue
+            b = sub.loc[sub.mean_ms.idxmin()]
+            parts.append(f"{imp} t={int(b.threads)} {b.mean_ms:.4f}ms {b.speedup_vs_serial:.2f}x err={b.max_rel_err:.2e}")
+        print(f"{m:10s} " + " | ".join(parts))
+
+    colors = {"omp_static": "#4C72B0", "omp_guided": "#55A868", "omp_static_f32": "#DD8452"}
+    x = np.arange(len(MATRIX_ORDER))
+    width = 0.26
+    fig, (a1, a2) = plt.subplots(1, 2, figsize=(13.5, 4.8))
+
+    for i, imp in enumerate(impls):
+        vals = []
+        for m in MATRIX_ORDER:
+            r = d[(d.matrix == m) & (d.impl == imp) & (d.threads == 16)]
+            vals.append(float(r.mean_ms.iloc[0]) if not r.empty else np.nan)
+        bars = a1.bar(x + (i - 1) * width, vals, width, color=colors[imp], label=P2_LABEL[imp])
+        for b, v in zip(bars, vals):
+            if not np.isnan(v):
+                a1.text(b.get_x() + b.get_width() / 2, v * 1.06, f"{v:.2f}",
+                        ha="center", va="bottom", fontsize=6.5, rotation=90)
+    a1.set_yscale("log")
+    a1.set_xticks(x)
+    a1.set_xticklabels(MATRIX_ORDER, rotation=15)
+    a1.set_ylabel("平均耗时 (ms, log)")
+    a1.set_title("16 线程平均耗时")
+    a1.set_ylim(top=a1.get_ylim()[1] * 2.2)
+    a1.legend(fontsize=7.5)
+    a1.grid(True, axis="y", ls=":", alpha=0.5)
+
+    for i, imp in enumerate(impls):
+        vals = []
+        for m in MATRIX_ORDER:
+            sub = d[(d.matrix == m) & (d.impl == imp)]
+            vals.append(float(sub.speedup_vs_serial.max()) if not sub.empty else np.nan)
+        bars = a2.bar(x + (i - 1) * width, vals, width, color=colors[imp], label=P2_LABEL[imp])
+        for b, v in zip(bars, vals):
+            if not np.isnan(v):
+                a2.text(b.get_x() + b.get_width() / 2, v + 0.04, f"{v:.2f}x",
+                        ha="center", va="bottom", fontsize=6.5)
+    a2.axhline(1.0, color="gray", ls="--", lw=1)
+    a2.set_xticks(x)
+    a2.set_xticklabels(MATRIX_ORDER, rotation=15)
+    a2.set_ylabel("最佳加速比（相对同会话朴素串行）")
+    a2.set_title("各实现最佳线程加速比")
+    a2.set_ylim(0, max(d.speedup_vs_serial.max(), 1.0) * 1.25)
+    a2.grid(True, axis="y", ls=":", alpha=0.5)
+
+    plt.tight_layout()
+    plt.savefig(os.path.join(FIG, "fig_p2.png"), dpi=150)
+    plt.close()
+    print("已写出 fig_p2.png")
+
+
 def main():
     df = load_all()
     df_bw = load_bandwidth()
     df_sched = load_schedule()
+    df_p2 = load_p2()
     peak_bw = bandwidth_peak(df_bw)
     ref_bw = peak_bw if peak_bw is not None else REF_BW_GBS_FALLBACK
 
@@ -287,6 +389,9 @@ def main():
 
     # ---------- 图6：调度策略对比 ----------
     make_schedule_fig(df_sched)
+
+    # ---------- 图7：P2 扩展（guided / float32） ----------
+    make_p2_fig(df_p2)
 
     print(f"\n汇总已写出: {os.path.join(RES, 'summary.csv')}")
     print(f"图表已写出: {FIG}")
