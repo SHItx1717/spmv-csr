@@ -1,5 +1,7 @@
 # SpMV/CSR 稀疏矩阵向量乘 CPU 优化（课程项目 · 核心仓库）
 
+[![build-and-test](https://github.com/SHItx1717/spmv-csr/actions/workflows/ci.yml/badge.svg)](https://github.com/SHItx1717/spmv-csr/actions/workflows/ci.yml)
+
 - 课程：《计算机组成与体系结构》期末项目（**题目五 · SpMV/CSR 子题**，学习通精确子编号以课程平台为准，暂记 #5）
 - 组长：石婷萱（学号 2024141530095），单人组队
 - 仓库性质：**核心仓库（代码 + commit 历史）**，public，地址 <https://github.com/SHItx1717/spmv-csr>
