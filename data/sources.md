@@ -11,7 +11,7 @@
 - Kolodziej et al., *The SuiteSparse Matrix Collection Website Interface*, JOSS 4(35):1244, 2019, DOI 10.21105/joss.01244；
 - Timothy A. Davis and Yifan Hu, *The University of Florida Sparse Matrix Collection*, ACM TOMS 38(1), Article 1, 2011, DOI 10.1145/2049662.2049663。
 
-访问 / 下载日期：**2026-12-17**。本项目仅在本地实验使用，**未重新分发**原始矩阵文件
+访问 / 下载日期（版本标识）：**2026-12-17**。该数据集未发布单独语义版本号，以该日官网下载的矩阵文件为版本快照，`.mtx` 文件头保留组名、年份与原始出处。本项目仅在本地实验使用，**未重新分发**原始矩阵文件
 （`data/` 下的矩阵目录与压缩包被 `.gitignore` 忽略，仅提交本说明与下载脚本）。
 
 ## 矩阵登记表（nnz 为程序对 symmetric 矩阵展开后实际读入的值）

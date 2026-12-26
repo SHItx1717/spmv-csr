@@ -199,7 +199,7 @@ python -m venv .venv
 
 - **同会话 A/B**：`scripts/run_p2_bench.ps1` 对 6 矩阵 × 1/2/4/8/16 线程 ×（serial、omp_static、omp_guided、omp_static_f32）统一测量（warmup10/repeat30），
   原始数据 `results/bench_p2_*.csv` 共两轮；`make_figures.py` 合并多轮并对同矩阵×实现×线程取 `mean_ms` 最小的一次，输出 `results/p2_summary.csv` 与 `fig_p2.png`。
-  由于本机混合 P/E 核调度波动，P2 的绝对毫秒与表 7（主结果）不可跨会话比较，仅 P2 内部同会话比率有效；
+  由于本机混合 P/E 核调度波动，P2 的绝对毫秒与表 1（主结果）不可跨会话比较，仅 P2 内部同会话比率有效；
 - **float32 带宽口径**：`values`（float 4B）+`col_idx`（int 4B）每非零元、`row_ptr` 4B/行、`y` 4B/行，
   即 $\mathrm{BW}_{f32}=(\mathrm{nnz}\cdot8+(\mathrm{rows}+1)\cdot4+\mathrm{rows}\cdot4)/t$；
 - **float32 精度**：`tools/f32_accuracy.cpp`（`results/f32_accuracy.csv`）分别在“全 1 右端向量”（与主基准一致）和“固定种子 12345 uniform[-1,1] 随机右端向量”（`x` 也先转 float）下比较
