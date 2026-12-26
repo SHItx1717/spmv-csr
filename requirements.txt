@@ -1,0 +1,5 @@
+# Python plotting/analysis environment for scripts/make_figures.py
+# Installed and verified on Windows 11 + Python 3.13 (2026-12-23).
+matplotlib==3.11.2
+pandas==3.1.2
+numpy==2.5.5

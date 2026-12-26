@@ -55,6 +55,8 @@ spmv-csr/
 ├── README.md                 # 本文件：环境、构建、运行、口径、结果
 ├── LICENSE                   # MIT License
 ├── Makefile                  # 跨平台构建（Linux / macOS / Windows MSYS2-UCRT64）
+├── requirements.txt          # 绘图依赖版本（matplotlib / pandas / numpy）
+├── .github/workflows/ci.yml  # GitHub Actions：Linux GCC+OpenMP 全量构建与单元测试
 ├── .gitignore                # 忽略 build/、.venv/、data/ 大文件（白名单 README/sources）
 ├── src/
 │   ├── csr.hpp / csr.cpp     # CSR 结构、Matrix Market 读取、随机矩阵、serial/omp/优化/float32 内核、误差校验
@@ -80,7 +82,7 @@ spmv-csr/
 ├── data/                     # 矩阵大文件不入库；仅 README.md 与 sources.md 入库
 │   ├── README.md
 │   └── sources.md            # 6 个矩阵的出处、URL、CC-BY 4.0 许可登记
-└── results/                  # 原始计时 CSV（入库）+ summary.csv + p2_summary.csv + f32_accuracy.csv + figures/ 七张图
+└── results/                  # 原始计时 CSV（入库）+ summary.csv + p2_summary.csv + f32_accuracy.csv + README 清单 + figures/ 七张图
 ```
 
 > 说明：`tests/` 与 `tools/` 下的程序各含 `main`，**不**被 `build.ps1`（只编译 `src/*.cpp` 到同一个 exe）纳入；
@@ -139,9 +141,11 @@ pwsh -File scripts/run_f32_accuracy.ps1
 
 # 10) 汇总 CSV 并绘图（首次需建虚拟环境并装依赖；自动生成 7 张图）
 python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install matplotlib pandas
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
 .\.venv\Scripts\python.exe scripts/make_figures.py
 ```
+
+（Linux/macOS 把 `.venv\Scripts\python.exe` 换成 `python` 即可；`results/README.md` 给出每个 CSV、汇总表与 7 张图的对应关系。）
 
 也可直接运行主基准可执行文件（参数以 `benchmark.cpp` 为准）：
 
