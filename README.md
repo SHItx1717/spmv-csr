@@ -40,7 +40,7 @@ OpenMP 静态行块调度 + 行内累加 `omp_static`、guided 调度 + 行内�
 | **核心仓库（本仓库，即上游 fork）** | <https://github.com/SHItx1717/spmv-csr> | GitHub 上 fork=True、parent 为上述上游；自研代码与完整 commit 历史在 `master`；`origin` 指向本仓库，`upstream` 指向原始上游 |
 | 资料仓库（文档 / 报告 / 日志） | <https://github.com/SHItx1717/spmv-csr-docs> | 报告 PDF/LaTeX/Markdown、环境记录、数据许可、实验日志 |
 | 改造前独立备份（非核心） | <https://github.com/SHItx1717/spmv-csr-self> | 由原独立核心仓库改名保留的备份，仅作历史留档，评分以 `spmv-csr` 为准 |
-| 向 fork 来源上游（CSR5）PR | 无 | 核心仓库 fork 自 CSR5；该上游近年维护不活跃（外部 PR 长期未合并），未向其提交 PR |
+| 向 fork 来源上游（CSR5）PR | [PR #14](https://github.com/weifengliu-ssslab/Benchmark_SpMV_using_CSR5/pull/14) | 2026-12-31 提交（目前 open，待维护者审核）：在分支 `add-example-matrix` 新增根目录 `example.mtx` 示例矩阵、更新各版本 README 运行路径并修正 “Knights Landing” 拼写，回应上游 issue #2；本机用 CMake + GCC + OpenMP 编译并运行 `./spmv ../example.mtx`，输出 `Check... PASS!` |
 | 同域开源贡献（**非** fork 来源） | [ddemidov/amgcl#327](https://github.com/ddemidov/amgcl/pull/327) | OpenMP 构建开关修复（issue #235），2026-12-17 提交并于当日（UTC 18:34）被维护者 ddemidov 合并（merge commit `f741c2c`，1 文件 +14/−8）；是否计入课程“PR 被上游合并”加分以教师评阅口径为准 |
 
 本地 remote 配置（`origin` 为本 fork，`upstream` 为原始上游）：
@@ -281,6 +281,7 @@ af_shell1 t=16：4.927 / 23.095 / 4.624 ms）；`static` 在小矩阵与中等�
 - [x] static/dynamic/guided 调度策略隔离对比（`tools/schedule_bench.cpp`）；
 - [x] P2 扩展：`omp_guided`（guided + 4 路累加）与 `omp_static_f32`（float32 量化）内核、同会话 A/B 基准（`run_p2_bench.ps1`）、float32 精度分析（`tools/f32_accuracy.cpp`）；
 - [x] 跨平台 `Makefile`（`make check` 串联构建、测试、随机冒烟与结果校验）、`scripts/validate_results.py` 结果一致性校验、`data/checksums.sha256` + `scripts/verify_data.ps1` 数据完整性校验、`LICENSE`（MIT）、PowerShell 脚本编译器自动探测（`CXX` → MSYS2 UCRT64 → PATH）与 `build.ps1` 相对输出路径修复；
+- [x] 向 fork 来源上游 CSR5 提交低风险文档/示例 PR [#14](https://github.com/weifengliu-ssslab/Benchmark_SpMV_using_CSR5/pull/14)（新增 `example.mtx`、更新运行路径与拼写修正，回应 issue #2；目前 open 待维护者审核）；
 - [x] 向同域开源项目 ddemidov/amgcl 提交低风险构建修复 PR #327，已于 2026-12-17（UTC）被维护者合并（merge commit `f741c2c`，非本仓库 fork 来源）；
 - [ ] 硬件性能计数器（perf / PCM / VTune）测量 SpMV 真实 DRAM 流量、缓存命中率与 CPI（STREAM 仅测连续流式带宽，不等同 SpMV 随机访存流量）；
 - [ ] AVX2 gather 内联向量化与矩阵重排序（Cuthill–McKee / 按列重排）改善 `x` 访问局部性；
