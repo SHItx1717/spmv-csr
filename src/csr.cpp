@@ -58,11 +58,18 @@ bool read_mtx(const std::string& path, CSRMatrix& out, std::string& err) {
         if (symmetric && i != j) rows[j].push_back({i, v});
         ++read_count;
     }
+    if (read_count != nnz) {
+        err = "unexpected end of file: expected " + std::to_string(nnz) +
+              " entries, got " + std::to_string(read_count);
+        return false;
+    }
 
     // 3) 每行按列排序、合并重复列，构造 CSR
     out.rows = nrows;
     out.cols = ncols;
     out.row_ptr.assign(nrows + 1, 0);
+    out.col_idx.clear();
+    out.values.clear();
     long long total = 0;
     for (int r = 0; r < nrows; ++r) {
         auto& vec = rows[r];

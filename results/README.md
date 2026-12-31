@@ -22,7 +22,7 @@
 | 文件 | 说明 |
 |---|---|
 | `summary.csv` | 主结果汇总（优化配置、加速比、GFLOPS、带宽、线程扩展）；对应报告表 1、表 2、图 2–4 |
-| `p2_summary.csv` | P2 两轮合并后的每配置最快值；对应报告表 5、图 7 |
+| `p2_summary.csv` | P2 两轮合并后的每配置最快值；对应报告表 5（含相对正式基线串行的跨会话参考总加速比）、图 7 |
 | `figures/fig_speedup.png` | 6 矩阵最佳配置相对朴素串行加速比（图 2） |
 | `figures/fig_thread_scaling.png` | `omp_static` 线程扩展曲线（图 3） |
 | `figures/fig_gflops_bw.png` | GFLOPS / 最小流量带宽对比（图 4） |
@@ -30,13 +30,16 @@
 | `figures/fig_schedule.png` | static / dynamic / guided 调度对比（图 6） |
 | `figures/fig_p2.png` | P2 耗时与加速比（图 7） |
 | `figures/fig_roofline.png` | Roofline 散点与 STREAM 峰值参考线（图 8） |
-| `test_output.txt` | `scripts/run_tests.ps1` / `make test` 输出：36 checks / 0 failures |
+| `test_output.txt` | `scripts/run_tests.ps1` / `make test` 输出：77 checks / 0 failures |
+
+注：`make smoke` 生成的 `build/smoke.csv` 是 CI/本地冒烟产物（不改写本目录）；`make check` 会依次执行构建、单元测试、冒烟与 `scripts/validate_results.py` 结果校验。
 
 ## 复现顺序
 
 1. `pwsh -File scripts/build.ps1` 或 `make all`；
-2. `pwsh -File scripts/download_matrices.ps1`（6 个 SuiteSparse 矩阵，仅本地）；
+2. `pwsh -File scripts/download_matrices.ps1`（6 个 SuiteSparse 矩阵，仅本地），随后 `pwsh -File scripts/verify_data.ps1` 校验 `data/checksums.sha256`；
 3. 依次运行 `run_all_bench.ps1`、`run_opt_bench.ps1`、`run_tests.ps1`、`run_bandwidth.ps1`、`run_schedule_bench.ps1`、`run_p2_bench.ps1`、`run_f32_accuracy.ps1`；
-4. `python -m pip install -r requirements.txt` 后运行 `python scripts/make_figures.py`。
+4. `python -m pip install -r requirements.txt` 后运行 `python scripts/make_figures.py`；
+5. 运行 `make check`（或 `python scripts/validate_results.py --smoke build/smoke.csv`）复核结果文件与图表一致性。
 
 复现环境与 flags 见 `README.md` 第 4 节与资料仓库 `docs/环境记录.md`。

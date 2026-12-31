@@ -7,6 +7,9 @@
 [test] kernels consistency vs serial
 [test] max_rel_diff semantics
 [test] guided / float32 kernels and make_random guard
+[test] read error handling
+[test] empty / symmetric pattern / rectangular / skew rows
+[test] make_random invalid args and zero nnz
 ----------------------------
-checks=36 failures=0
+checks=77 failures=0
 ALL TESTS PASSED

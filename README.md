@@ -20,9 +20,10 @@ OpenMP 静态行块调度 + 行内累加 `omp_static`、guided 调度 + 行内�
 使用 SuiteSparse Matrix Collection 的 6 个真实矩阵统一测量耗时、GFLOPS、理论最小流量带宽与加速比，
 并与 Roofline / 缓存 / CPI 等课程模型对照。
 
-此外还包含四项加固/进阶实验：
+此外还包含五项加固/进阶实验：
 
-- **自动化正确性单元测试**（`tests/`，36 项断言，不依赖第三方框架）；
+- **自动化正确性单元测试**（`tests/`，77 项断言，不依赖第三方框架，覆盖 MTX 错误路径与边界用例）；
+- **可复现与结果校验**：`make check` 一键串起构建、单元测试、随机矩阵冒烟与结果校验；`scripts/validate_results.py` 校验汇总 CSV 字段、数值公式与图表完整性；`data/checksums.sha256` + `scripts/verify_data.ps1` 校验矩阵归档与解压后 `.mtx` 的 SHA256；
 - **STREAM 风格实测内存带宽微基准**（`tools/bandwidth_bench.cpp`，copy/scale/add/triad × 线程扫描）；
 - **OpenMP 调度策略对比实验**（`tools/schedule_bench.cpp`，同一朴素内核仅改变 static/dynamic/guided）；
 - **P2 扩展**：同一时段 A/B 对比 `omp_static` / `omp_guided` / `omp_static_f32`（`scripts/run_p2_bench.ps1`），
@@ -58,13 +59,13 @@ spmv-csr/
 ├── LICENSE                   # MIT License
 ├── Makefile                  # 跨平台构建（Linux / macOS / Windows MSYS2-UCRT64）
 ├── requirements.txt          # 绘图依赖版本（matplotlib / pandas / numpy）
-├── .github/workflows/ci.yml  # GitHub Actions：Linux GCC+OpenMP 全量构建与单元测试
-├── .gitignore                # 忽略 build/、.venv/、data/ 大文件（白名单 README/sources）
+├── .github/workflows/ci.yml  # GitHub Actions：Linux GCC+OpenMP 上运行 make check（构建/77 项测试/冒烟/结果校验）
+├── .gitignore                # 忽略 build/、.venv/、data/ 大文件（白名单 README/sources/checksums.sha256）
 ├── src/
 │   ├── csr.hpp / csr.cpp     # CSR 结构、Matrix Market 读取、随机矩阵、serial/omp/优化/float32 内核、误差校验
 │   └── benchmark.cpp         # 基准主程序：预热、重复计时、统计、CSV 输出、正确性校验
 ├── tests/
-│   └── test_csr.cpp          # 单元测试：MTX 解析/对称展开/合并/pattern、手算 SpMV、各内核一致性与边界（36 断言）
+│   └── test_csr.cpp          # 单元测试：MTX 解析/错误路径/对称展开/合并/pattern、手算 SpMV、各内核一致性与边界（77 断言）
 ├── tools/
 │   ├── bandwidth_bench.cpp   # STREAM 风格带宽微基准（copy/scale/add/triad）
 │   ├── schedule_bench.cpp    # static/dynamic/guided 调度策略对比（同一朴素内核）
@@ -80,10 +81,13 @@ spmv-csr/
 │   ├── run_schedule_bench.ps1# 调度对比：6 矩阵 × 1/2/4/8/16 线程 × static/dynamic/guided
 │   ├── run_p2_bench.ps1      # P2 对比：6 矩阵 × 1/2/4/8/16 线程 × serial/static/guided/f32
 │   ├── run_f32_accuracy.ps1  # float32 精度分析：6 矩阵 × 全1/随机右端向量
+│   ├── validate_results.py   # 纯标准库校验：summary/p2_summary/f32_accuracy 数值一致性与 7 张图（可校验 smoke CSV）
+│   ├── verify_data.ps1       # 按 data/checksums.sha256 校验 6 个 .tar.gz 与 6 个 .mtx 的 SHA256
 │   └── make_figures.py       # 合并 CSV、去重取最快、算加速比并绘制 7 张图
-├── data/                     # 矩阵大文件不入库；仅 README.md 与 sources.md 入库
+├── data/                     # 矩阵大文件不入库；仅 README.md、sources.md 与 checksums.sha256 入库
 │   ├── README.md
-│   └── sources.md            # 6 个矩阵的出处、URL、CC-BY 4.0 许可登记
+│   ├── sources.md            # 6 个矩阵的出处、URL、CC-BY 4.0 许可登记
+│   └── checksums.sha256      # 6 个归档 + 6 个解压 .mtx 的 SHA256 校验清单
 └── results/                  # 原始计时 CSV（入库）+ summary.csv + p2_summary.csv + f32_accuracy.csv + README 清单 + figures/ 七张图
 ```
 
@@ -115,10 +119,13 @@ pwsh -File scripts/build.ps1
 #    或跨平台 Makefile（Linux / macOS / MSYS2 bash）：
 #    make            # 构建全部 exe 到 build/
 #    make test       # 运行单元测试并写 results/test_output.txt
+#    make smoke      # 运行随机矩阵冒烟基准到 build/smoke.csv
+#    make check      # 全量构建 + 单元测试 + 冒烟 + validate_results.py 结果校验
 #    make figures PYTHON=.venv/Scripts/python.exe   # 重新生成汇总与 7 张图
 
 # 2) 下载 6 个真实矩阵到 data/（大文件不入库；直连失败时脚本/代理见 data/sources.md）
 pwsh -File scripts/download_matrices.ps1
+pwsh -File scripts/verify_data.ps1          # 对照 data/checksums.sha256 校验 12 个文件 SHA256
 
 # 3) 正式基线：serial + 朴素 omp(dynamic,1)，warmup10 / repeat30
 pwsh -File scripts/run_all_bench.ps1
@@ -126,7 +133,7 @@ pwsh -File scripts/run_all_bench.ps1
 # 4) 正式优化：serial_unroll + omp_static，warmup10 / repeat30
 pwsh -File scripts/run_opt_bench.ps1
 
-# 5) 自动化正确性单元测试（不依赖下载矩阵，36 项断言；输出 results/test_output.txt）
+# 5) 自动化正确性单元测试（不依赖下载矩阵，77 项断言；输出 results/test_output.txt）
 pwsh -File scripts/run_tests.ps1
 
 # 6) STREAM 风格实测带宽（copy/scale/add/triad × 1/2/4/8/16，warmup5/repeat20）
@@ -196,10 +203,19 @@ python -m venv .venv
 
 ### 6.4 自动化单元测试
 
-- `tests/test_csr.cpp` 共 36 项断言：MTX 解析（general / symmetric 展开 / 重复列合并 / pattern 默认值）、手算 SpMV、
+- `tests/test_csr.cpp` 共 77 项断言：MTX 解析（general / symmetric 展开 / 重复列合并 / pattern 默认值）、手算 SpMV、
   serial/omp/omp_static/serial_unroll/omp_guided 与串行参考一致性、`max_rel_diff` 语义、
-  float32 内核一致性（相对 double 参考 `<1e-4`）以及 `make_random` 在 `nnz_per_row > cols` 时的截断边界；
-- `scripts/run_tests.ps1` 编译运行并把输出存档到 `results/test_output.txt`（本机结果：36 checks / 0 failures）。
+  float32 内核一致性（相对 double 参考 `<1e-4`）、`make_random` 截断与非法参数边界，
+  以及 MTX 错误路径（缺文件/缺头/非法维度/坏条目/列号越界/坏值/截断输入）、空矩阵、对称 pattern、矩形矩阵/空行/乱序重复项、线程数大于行数等边界；
+  测试同时促使 `read_mtx` 补齐“条目数少于声明 nnz 时报错”和“复用 `CSRMatrix` 时清空 `col_idx/values`”两处健壮性修复；
+- `scripts/run_tests.ps1` 编译运行并把输出存档到 `results/test_output.txt`（本机结果：77 checks / 0 failures）。
+
+### 6.6 结果自动校验与数据完整性
+
+- `scripts/validate_results.py` 仅用 Python 标准库：校验 `summary.csv`（72 行、6 矩阵、4 种实现、线程集合 1/2/4/8/16、`speedup_vs_serial = serial_ms/mean_ms`、GFLOPS 公式）、
+  `p2_summary.csv`（96 行、4 实现、加速比公式）、`f32_accuracy.csv`（6 矩阵 × 2 右端向量）、7 张图存在且非空，并可用 `--smoke <csv>` 校验随机冒烟输出；
+- `make smoke` 运行 `--impl all` 的 5000×5000 随机矩阵冒烟（warmup2/repeat3）；`make check` 依次执行 `all`、`test`、`smoke`、`validate`，GitHub Actions CI 也运行同一命令；
+- `data/checksums.sha256` 记录 6 个 `.tar.gz` 与 6 个解压后 `.mtx` 的 SHA256；下载后运行 `pwsh -File scripts/verify_data.ps1` 核对，避免坏包/半包导致错误基准。
 
 ### 6.5 P2 扩展：guided 调度与 float32 量化
 
@@ -229,20 +245,23 @@ python -m venv .venv
 
 **P2 扩展摘要（同会话 A/B，两轮 `bench_p2_*.csv` 合并取每配置最快；绝对毫秒不与上表跨会话比较）**：
 
-| 矩阵 | static 最佳 | guided 最佳 | float32 最佳 | float32 相对 static |
-|---|---:|---:|---:|---:|
-| bcsstk18  | 0.0800 ms (t=4)  | 0.0928 ms (t=2)  | 0.0743 ms (t=8)  | 1.08× |
-| bcsstk30  | 0.6383 ms (t=16) | 0.6857 ms (t=16) | 0.4285 ms (t=16) | 1.49× |
-| bcsstk31  | 0.3052 ms (t=16) | 0.3269 ms (t=16) | 0.2088 ms (t=8)  | 1.46× |
-| bcsstk32  | 0.7471 ms (t=4)  | 0.6450 ms (t=8)  | 0.4345 ms (t=8)  | 1.72× |
-| cfd1      | 0.6067 ms (t=16) | 0.6099 ms (t=4)  | 0.4007 ms (t=16) | 1.51× |
-| af_shell1 | 5.1916 ms (t=8)  | 4.8228 ms (t=16) | 3.6701 ms (t=16) | 1.42× |
+| 矩阵 | static 最佳 | guided 最佳 | float32 最佳 | float32 相对 static | float32 相对基线串行（跨会话参考） |
+|---|---:|---:|---:|---:|---:|
+| bcsstk18  | 0.0800 ms (t=4)  | 0.0928 ms (t=2)  | 0.0743 ms (t=8)  | 1.08× | 3.17× |
+| bcsstk30  | 0.6383 ms (t=16) | 0.6857 ms (t=16) | 0.4285 ms (t=16) | 1.49× | 5.04× |
+| bcsstk31  | 0.3052 ms (t=16) | 0.3269 ms (t=16) | 0.2088 ms (t=8)  | 1.46× | 5.43× |
+| bcsstk32  | 0.7471 ms (t=4)  | 0.6450 ms (t=8)  | 0.4345 ms (t=8)  | 1.72× | 4.62× |
+| cfd1      | 0.6067 ms (t=16) | 0.6099 ms (t=4)  | 0.4007 ms (t=16) | 1.51× | 5.38× |
+| af_shell1 | 5.1916 ms (t=8)  | 4.8228 ms (t=16) | 3.6701 ms (t=16) | 1.42× | 5.00× |
+
+（最后一列为 P2 float32 最佳耗时与表 1 正式基线朴素串行耗时的跨会话参考比值，仅展示量化换带宽的端到端收益上界，不替代双精度主结果。）
 
 - **guided vs static（均为 4 路累加内核）**：仅 bcsstk32（1.16×）与 af_shell1（1.08×）guided 最佳；其余矩阵 static 更快或持平（1.00–1.16×），
   说明调度收益与内核展开、矩阵规模和本机混合核波动耦合，static + 4 路累加仍是更稳的默认方案；
 - **float32 精度（`results/f32_accuracy.csv`）**：全 1 右端向量下，bcsstk18/af_shell1 因刚度/不定矩阵行和近零（近似零空间方向）出现严重抵消，
   逐元素最大相对误差被放大到 256 / 0.164（但相对 L2 误差仅 5.7e-8 / 1.4e-4）；改用固定种子随机右端向量后，6 矩阵相对 L2 误差均在 7.7e-8–1.0e-7，
-  逐元素最大相对误差 3.3e-7–2.3e-3（由个别近零输出行主导）。故 float32 量化是有效的带宽优化实验（额外 1.08–1.72×），但对病态/近零空间问题不能作为双精度替代，需混精度 + 迭代精化。
+  逐元素最大相对误差 3.3e-7–2.3e-3（由个别近零输出行主导）。故 float32 量化是有效的带宽优化实验（额外 1.08–1.72×），但对病态/近零空间问题不能作为双精度替代，需混精度 + 迭代精化；
+  若按跨会话参考口径与表 1 正式基线朴素串行耗时相比，float32 最佳配置总加速比达 **3.17–5.43×**（均值约 4.77×），不改变双精度主结论 2.20–3.98×。
 
 **调度对比要点（朴素内核，mean_ms）**：`dynamic,1` 因逐行调度开销在所有矩阵/线程下均显著最慢（大矩阵高线程仍达 2–23 ms）；
 `guided` 在大矩阵高线程（t=8/16）普遍最快（如 bcsstk30 t=16：static 0.943 / dynamic 1.995 / guided 0.469 ms；
@@ -250,18 +269,18 @@ af_shell1 t=16：4.927 / 23.095 / 4.624 ms）；`static` 在小矩阵与中等�
 
 ## 8. 提交规范与开发记录
 
-- 分阶段提交：初始化 → 冒烟 → 下载脚本 → 基线正式基准 → 优化代码 → 优化基准 → 图表 → 单元测试 → 带宽微基准 → 调度对比 → 图表扩展，commit message 说明改动与验证方式；
+- 分阶段提交：初始化 → 冒烟 → 下载脚本 → 基线正式基准 → 优化代码 → 优化基准 → 图表 → 单元测试 → 带宽微基准 → 调度对比 → 图表扩展 → P2 guided/float32 → 复现加固（`make check`、结果校验、数据 SHA256 校验、77 项边界测试），commit message 说明改动与验证方式；
 - `results/` 下原始 CSV、测试输出与图表随仓库提交；`build/`、`.venv/` 与大型矩阵不入库；
 - 三仓库（核心 / 资料 / 上游 fork）在评分结束前保持 **public**，评分结束后方可转私有；
 - 报告正文与 PDF 在资料仓库 `spmv-csr-docs/report/`，六部分结构与课程模板一致。
 
 ## 9. 后续工作（当前未完成，如实列出）
 
-- [x] 自动化正确性单元测试（`tests/`，36 项断言，`run_tests.ps1`）；
+- [x] 自动化正确性单元测试（`tests/`，77 项断言，`run_tests.ps1`），覆盖 MTX 错误路径与空矩阵/对称 pattern/矩形/空行/乱序重复/线程数大于行数等边界，并补齐 `read_mtx` 截断报错与复用对象清空逻辑；
 - [x] STREAM 风格实测连续流式带宽微基准（`tools/bandwidth_bench.cpp`）；
 - [x] static/dynamic/guided 调度策略隔离对比（`tools/schedule_bench.cpp`）；
 - [x] P2 扩展：`omp_guided`（guided + 4 路累加）与 `omp_static_f32`（float32 量化）内核、同会话 A/B 基准（`run_p2_bench.ps1`）、float32 精度分析（`tools/f32_accuracy.cpp`）；
-- [x] 跨平台 `Makefile`、`LICENSE`（MIT）、PowerShell 脚本编译器自动探测（`CXX` → MSYS2 UCRT64 → PATH）与 `build.ps1` 相对输出路径修复；
+- [x] 跨平台 `Makefile`（`make check` 串联构建、测试、随机冒烟与结果校验）、`scripts/validate_results.py` 结果一致性校验、`data/checksums.sha256` + `scripts/verify_data.ps1` 数据完整性校验、`LICENSE`（MIT）、PowerShell 脚本编译器自动探测（`CXX` → MSYS2 UCRT64 → PATH）与 `build.ps1` 相对输出路径修复；
 - [x] 向同域开源项目 ddemidov/amgcl 提交低风险构建修复 PR #327，已于 2026-12-17（UTC）被维护者合并（merge commit `f741c2c`，非本仓库 fork 来源）；
 - [ ] 硬件性能计数器（perf / PCM / VTune）测量 SpMV 真实 DRAM 流量、缓存命中率与 CPI（STREAM 仅测连续流式带宽，不等同 SpMV 随机访存流量）；
 - [ ] AVX2 gather 内联向量化与矩阵重排序（Cuthill–McKee / 按列重排）改善 `x` 访问局部性；

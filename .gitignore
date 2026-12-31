@@ -12,6 +12,7 @@ __pycache__/
 data/*
 !data/README.md
 !data/sources.md
+!data/checksums.sha256
 
 # 临时文件
 *.tmp

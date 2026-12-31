@@ -9,7 +9,5 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Build all targets with GCC + OpenMP
-        run: make all
-      - name: Run unit tests
-        run: ./build/test_csr
+      - name: Run make check (build, unit tests, smoke benchmark, result validation)
+        run: make check PYTHON=python3

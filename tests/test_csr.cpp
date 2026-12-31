@@ -3,10 +3,12 @@
 // 编译：见 scripts/run_tests.ps1（链接 src/csr.cpp）。
 #include "csr.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -184,6 +186,105 @@ static void test_p2_kernels() {
     CHECK(B.rows == 5 && B.cols == 5 && B.nnz == 25);
 }
 
+// 9) MTX 错误路径：缺文件、缺头、非法维度、坏条目、越界、坏值、截断输入。
+static void test_read_errors() {
+    std::cout << "[test] read error handling\n";
+    CSRMatrix A;
+    std::string err;
+    CHECK(!read_mtx("__spmv_missing_file__.mtx", A, err));
+    CHECK(!err.empty());
+    err.clear();
+    CHECK(!read_mtx(write_temp_mtx("3 3 1\n1 1 1.0\n"), A, err));
+    CHECK(err.find("header") != std::string::npos);
+    err.clear();
+    CHECK(!read_mtx(write_temp_mtx("%%MatrixMarket matrix coordinate real general\n0 3 0\n"), A, err));
+    CHECK(!err.empty());
+    err.clear();
+    CHECK(!read_mtx(write_temp_mtx("%%MatrixMarket matrix coordinate real general\n2 2 2\n1 x 1.0\n"), A, err));
+    CHECK(!err.empty());
+    err.clear();
+    CHECK(!read_mtx(write_temp_mtx("%%MatrixMarket matrix coordinate real general\n2 2 1\n1 3 1.0\n"), A, err));
+    CHECK(err.find("out of range") != std::string::npos);
+    err.clear();
+    CHECK(!read_mtx(write_temp_mtx("%%MatrixMarket matrix coordinate real general\n2 2 1\n1 1 abc\n"), A, err));
+    CHECK(err.find("bad value") != std::string::npos);
+    err.clear();
+    CHECK(!read_mtx(write_temp_mtx("%%MatrixMarket matrix coordinate real general\n2 2 3\n1 1 1.0\n"), A, err));
+    CHECK(err.find("unexpected end") != std::string::npos);
+}
+
+// 10) 空矩阵、对称 pattern、矩形/空行/乱序重复项，以及线程数大于行数。
+static void test_edge_cases() {
+    std::cout << "[test] empty / symmetric pattern / rectangular / skew rows\n";
+    CSRMatrix A;
+    std::string err;
+    CHECK(read_mtx(write_temp_mtx("%%MatrixMarket matrix coordinate real general\n3 5 0\n"), A, err));
+    CHECK(A.rows == 3 && A.cols == 5 && A.nnz == 0);
+    CHECK(A.row_ptr == std::vector<int>({0, 0, 0, 0}));
+    std::vector<double> x5(5, 1.0), y3(3, 7.0);
+    spmv_serial(A, x5, y3, 1);
+    CHECK(y3 == std::vector<double>({0.0, 0.0, 0.0}));
+    std::fill(y3.begin(), y3.end(), 7.0);
+    spmv_omp_static(A, x5, y3, 8);  // 线程数 > 行数
+    CHECK(y3 == std::vector<double>({0.0, 0.0, 0.0}));
+
+    err.clear();
+    CHECK(read_mtx(write_temp_mtx("%%MatrixMarket matrix coordinate pattern symmetric\n3 3 2\n1 2\n2 3\n"), A, err));
+    CHECK(A.nnz == 4);
+    CHECK(A.row_ptr == std::vector<int>({0, 1, 3, 4}));
+    CHECK(A.col_idx == std::vector<int>({1, 0, 2, 1}));
+    CHECK(A.values == std::vector<double>({1.0, 1.0, 1.0, 1.0}));
+
+    err.clear();
+    const std::string mtx =
+        "%%MatrixMarket matrix coordinate real general\n"
+        "4 6 5\n"
+        "1 4 2.0\n"
+        "1 1 1.0\n"
+        "1 4 3.0\n"
+        "3 6 -1.0\n"
+        "4 2 4.0\n";
+    CHECK(read_mtx(write_temp_mtx(mtx), A, err));
+    CHECK(A.rows == 4 && A.cols == 6 && A.nnz == 4);  // 重复 (1,4) 合并
+    CHECK(A.row_ptr == std::vector<int>({0, 2, 2, 3, 4}));
+    CHECK(A.col_idx == std::vector<int>({0, 3, 5, 1}));
+    CHECK(approx(A.values[1], 5.0));
+    std::vector<double> x6 = {1, 2, 3, 4, 5, 6};
+    std::vector<double> yref(4, 0.0), y(4, 0.0);
+    spmv_serial(A, x6, yref, 1);
+    CHECK(approx(yref[0], 21.0));
+    CHECK(approx(yref[1], 0.0));
+    CHECK(approx(yref[2], -6.0));
+    CHECK(approx(yref[3], 8.0));
+    spmv_serial_unroll(A, x6, y, 1);
+    CHECK(max_rel_diff(y, yref) < 1e-12);
+    spmv_omp_static(A, x6, y, 8);  // 线程数 > 行数
+    CHECK(max_rel_diff(y, yref) < 1e-12);
+    spmv_omp_guided(A, x6, y, 8);
+    CHECK(max_rel_diff(y, yref) < 1e-12);
+    CSRMatrixF F = to_float(A);
+    std::vector<float> xf(x6.begin(), x6.end()), yf(4, 0.0f);
+    spmv_omp_static_f32(F, xf, yf, 8);
+    std::vector<double> yfd(yf.begin(), yf.end());
+    CHECK(max_rel_diff(yfd, yref) < 1e-5);
+}
+
+// 11) make_random 非法参数与零非零元边界。
+static void test_make_random_invalid() {
+    std::cout << "[test] make_random invalid args and zero nnz\n";
+    bool threw = false;
+    try { (void)make_random(0, 3, 1, 7); } catch (const std::invalid_argument&) { threw = true; }
+    CHECK(threw);
+    threw = false;
+    try { (void)make_random(3, 3, -1, 7); } catch (const std::invalid_argument&) { threw = true; }
+    CHECK(threw);
+    CSRMatrix Z = make_random(3, 3, 0, 7);
+    CHECK(Z.nnz == 0 && Z.row_ptr == std::vector<int>({0, 0, 0, 0}));
+    std::vector<double> xz(3, 1.0), yz(3, 9.0);
+    spmv_omp_static(Z, xz, yz, 4);
+    CHECK(yz == std::vector<double>({0.0, 0.0, 0.0}));
+}
+
 int main() {
     std::cout << "=== SpMV/CSR unit tests ===\n";
     test_read_general();
@@ -194,6 +295,9 @@ int main() {
     test_kernels_consistency();
     test_max_rel_diff();
     test_p2_kernels();
+    test_read_errors();
+    test_edge_cases();
+    test_make_random_invalid();
 
     namespace fs = std::filesystem;
     std::error_code ec;
